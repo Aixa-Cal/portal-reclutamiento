@@ -154,3 +154,13 @@ legend{font-weight:700;font-size:.85rem;color:var(--azul);padding:0 6px}
 .sino .si{background:#EAF7F0;color:#14532d}.sino .no{background:#FDECEC;color:#7f1d1d}
 .ejemplo{margin-top:8px;padding:10px 12px;border:1px dashed var(--linea);border-radius:10px;background:#FFFBEA}
 @media (max-width:520px){.sino{grid-template-columns:1fr}}
+
+/* Hoy */
+.hoy{border-left:4px solid var(--azul)}
+.hoy-lista{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+.hoy-fila{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--linea);border-radius:10px;cursor:pointer;background:#fff}
+.hoy-fila:hover{border-color:var(--azul)}
+.hoy-nom{min-width:220px}.hoy-items{display:flex;gap:6px;flex-wrap:wrap}
+.pill.mal{background:#FDECEC;color:#B42318}
+.mas-msg summary{cursor:pointer;font-size:.85rem;color:var(--azul);margin-top:10px}
+.sig-msg{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px;padding:10px 12px;border-radius:10px;background:var(--azul-s)}

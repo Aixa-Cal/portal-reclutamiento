@@ -316,12 +316,41 @@ function etapa(rec) {
   return { clave: 'completando', texto: 'Completando ' + p.hechos + '/' + p.total };
 }
 
+/* Lo que le toca a RRHH hoy con este candidato (pantalla "Hoy") */
+function pendientesHoy(rec) {
+  if (rec.estado === 'descartado' || rec.estado === 'enviado_cliente' || (rec.pausa && rec.pausa.activa)) return [];
+  var out = [], dep = depuracion(rec), ahora = Date.now(), dia = 86400000, lab = rec.lab || {};
+  function add(t, prio, tipo) { out.push({ t: t, p: prio, tipo: tipo }); }
+  var ing = rec.ingreso || {};
+  if (ing.fecha) {
+    var hoy0 = new Date(); hoy0.setHours(0, 0, 0, 0);
+    var dif = Math.round((new Date(ing.fecha + 'T00:00:00') - hoy0) / dia);
+    if (dif === 0) add('Ingresa HOY', 1, 'ingreso'); else if (dif === 1) add((rec.mensajes || {}).ingreso ? 'Ingresa mañana' : 'Ingresa mañana: enviar mensaje de ingreso', 1, 'ingreso');
+    if (dif >= 0 && docDe(rec, 'induccion') && !pasoHecho(rec, 'induccion')) add('No ha confirmado la inducción', 2, 'ingreso');
+  }
+  if (dep.pendientesRevision) add('Revisar ' + dep.pendientesRevision + ' documento' + (dep.pendientesRevision > 1 ? 's' : ''), 2, 'docs');
+  var dr = datosRef(rec);
+  if (!rec.referencia.verificada && dr.refs && dr.refs.length && dr.refs[0].nombre) add('Llamar ' + (dr.primerEmpleo ? 'referencia personal' : 'referencia laboral'), 2, 'ref');
+  if (docDe(rec, 'laboratorio')) {
+    if (!lab.referimiento) add('Generar referimiento de laboratorio', 2, 'lab');
+    else if (!lab.asistio) { var dl = lab.referimientoEn ? Math.floor((ahora - new Date(lab.referimientoEn).getTime()) / dia) : 0; if (dl >= 2) add('Lleva ' + dl + ' días sin ir al laboratorio', 2, 'lab'); }
+    else if (!lab.resultado) add('Subir resultado del laboratorio', 2, 'lab');
+  }
+  if (rec.familiares.declara === 'si' && !rec.familiares.verificado) add('Verificar familiares', 3, 'fam');
+  if (!rec.enviadoEn && rec.estado === 'activo') {
+    if (new Date(venceEn(rec)).getTime() < ahora) add('Plazo vencido', 1, 'plazo');
+    else if (rec.actualizado && ahora - new Date(rec.actualizado).getTime() > dia) add('Sin avanzar desde hace ' + Math.floor((ahora - new Date(rec.actualizado).getTime()) / dia) + ' día(s): recordatorio', 3, 'plazo');
+  }
+  if (rec.listoIngreso && rec.listoIngreso.en) { var ti = tareasIngreso(rec), th = ti.filter(function (x) { return (rec.tareas || {})[x[0]]; }).length; if (th < ti.length) add('Tareas de ingreso ' + th + '/' + ti.length, 3, 'ingreso'); }
+  return out.sort(function (a, b) { return a.p - b.p; });
+}
 function resumen(rec) {
   var p = progreso(rec), dep = depuracion(rec);
   return { id: rec.id, nombre: rec.nombre, cedula: rec.cedula, telefono: rec.telefono, cliente: rec.cliente, tienda: rec.tienda || '', turno: rec.turno || '',
            posicion: rec.vacante.posicion, creado: rec.creado, actualizado: rec.actualizado, vence: venceEn(rec),
            enviadoEn: rec.enviadoEn, estado: rec.estado, etapa: etapa(rec), progreso: p, depuracion: dep,
-           familiaresDeclara: rec.familiares.declara, alertas: alertas(rec) };
+           familiaresDeclara: rec.familiares.declara, alertas: alertas(rec), hoy: pendientesHoy(rec),
+           ingreso: rec.ingreso && rec.ingreso.sucursal ? { sucursal: rec.ingreso.sucursal, direccion: rec.ingreso.direccion || '' } : null };
 }
 
 /* Lo único que ve el candidato (sin sexo, sin tipo de prueba, sin notas internas) */
@@ -485,7 +514,7 @@ var NIVELES_PERS = ['Excelente', 'Bueno', 'Regular', 'Malo'];
 var RELACIONES_PERS = ['Amigo/a', 'Compañero/a de estudio', 'Vecino/a', 'Profesor/a', 'Otro (no familiar)'];
 
 /* Cambios del administrador: rutas permitidas */
-var RUTAS_ADMIN = /^(ingreso\.(fecha|hora|sucursal|direccion)|listoIngreso|pausa|tienda|turno|lider|liderTelefono|vacante\.(propina|propinaDespues)|nombre|cedula|cedulaVence|plazoExtraDias|tareas\.(ars|banco|tss|nomina|ponche|uniforme|cartaNomina)|psico\.(enviada|completada)|telefono|correo|sexo|notas|estado|vacante\.(posicion|salario|contratoMeses)|lab\.(referimiento|referimientoEn|asistio|fechaAsistencia|resultado|notas)|evaluacion\.(url|nombre|instrucciones|resultado|nota|abiertaEn|completadaEn)|referencia\.(verificada|resultado|fecha|contacto|comentarios|verificadoPor|formulario)|familiares\.(verificado|conflicto|notas)|enviadoEn)$/;
+var RUTAS_ADMIN = /^(mensajes\.(invitacion|recordatorio|lab|ingreso|carta|reanudar)|ingreso\.(fecha|hora|sucursal|direccion)|listoIngreso|pausa|tienda|turno|lider|liderTelefono|vacante\.(propina|propinaDespues)|nombre|cedula|cedulaVence|plazoExtraDias|tareas\.(ars|banco|tss|nomina|ponche|uniforme|cartaNomina)|psico\.(enviada|completada)|telefono|correo|sexo|notas|estado|vacante\.(posicion|salario|contratoMeses)|lab\.(referimiento|referimientoEn|asistio|fechaAsistencia|resultado|notas)|evaluacion\.(url|nombre|instrucciones|resultado|nota|abiertaEn|completadaEn)|referencia\.(verificada|resultado|fecha|contacto|comentarios|verificadoPor|formulario)|familiares\.(verificado|conflicto|notas)|enviadoEn)$/;
 function adminCambiar(rec, ruta, valor) {
   if (!RUTAS_ADMIN.test(ruta)) throw new Error('Campo no editable: ' + ruta);
   var p = ruta.split('.'), o = rec;

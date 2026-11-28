@@ -5,7 +5,7 @@
   if (API.demo) $('#demo').classList.remove('hidden');
 
   function call(a, p) { return API.call(a, Object.assign({ key: KEY }, p || {})); }
-  var MARCA0 = null;
+  var MARCA0 = null, MSGS = {};
   function temaAdmin(id) {
     aplicarTema(id); var m = document.querySelector('.topbar .marca'); if (!m) return;
     if (MARCA0 === null) MARCA0 = m.innerHTML;
@@ -91,7 +91,7 @@
     var lugar = ing.sucursal || rec.tienda || '';
     var puntos = [];
     puntos.push((ind && indHecha ? 'Repase su *inducción*' : 'Lea su *inducción*') + (ind ? ' (paso ' + numeroPaso(rec, 'induccion') + ' de su enlace)' : '') + ' aquí:\n' + enlace(rec) + (ind ? '&paso=induccion' : ''));
-    if (!talla) puntos.push('Confirme su talla de t-shirt: XS, S, M, L, XL o XXL.');
+    if (!talla) puntos.push(ind ? 'Elija su talla de t-shirt en la inducción (XS a XXL).' : 'Confirme su talla de t-shirt: XS, S, M, L, XL o XXL.');
     puntos.push(c.directo ? 'Asista bien vestido/a, puntual, higienizado/a y sin chancletas.' : 'Asista con vestimenta completamente negra, puntual y con buena presentación.');
     puntos.push((c.directo ? 'Su líder le entregará su uniforme' : 'Su líder gestionará en la tienda su t-shirt y carnet') + (talla ? ' (talla ' + talla + ').' : '.'));
     return 'Hola *' + primer(rec.nombre) + '*. ¡' + (fem ? 'Bienvenida' : 'Bienvenido') + ' al equipo!\n\n' +
@@ -105,8 +105,29 @@
       (rec.cartaBancoArchivo ? 'Su *carta de nómina* ya está en su enlace (paso ' + numeroPaso(rec, 'banco') + '). Descárguela y diríjase al *' + banco + '* para abrir su cuenta.' :
         'También le adjuntamos su *carta de nómina*, con la cual deberá dirigirse al *' + banco + '* para abrir su cuenta.') +
       ' Una vez abierta, envíenos una foto clara de la constancia bancaria donde aparezcan su nombre y número de cuenta, para poder registrar correctamente el pago de su nómina.\n\n' +
-      'Responda:\n*"Confirmo que leí la inducción.' + (talla ? '"' : ' Mi talla de t-shirt es ____."') + '*\n\n' +
+      (ind ? (indHecha && talla ? '' : 'Al terminar su inducción ' + (talla ? '' : 'y elegir su talla ') + 'en el enlace, nos llega la confirmación automáticamente.\n\n') :
+        'Responda:\n*"Confirmo que leí la inducción.' + (talla ? '"' : ' Mi talla de t-shirt es ____."') + '*\n\n') +
       'Quedamos a la orden. ¡Le deseamos mucho éxito!\n\n' + E.firmaRRHH;
+  }
+  /* Cuál mensaje toca ahora, según la etapa y lo que ya se envió */
+  function siguienteMensaje(rec) {
+    var m = rec.mensajes || {}, ing = rec.ingreso || {};
+    if (rec.pausa && rec.pausa.activa) return null;
+    if (rec.pausa && rec.pausa.reanudado && (!m.reanudar || m.reanudar < rec.pausa.reanudado)) return { id: 'reanudar', t: 'Ya puede continuar', txt: msgReanudar(rec) };
+    if (ing.fecha && !m.ingreso) return { id: 'ingreso', t: 'Mensaje de ingreso', txt: msgIngreso(rec) };
+    if (rec.cartaBancoArchivo && CLIENTES[rec.cliente].tiendas && !m.carta) return { id: 'carta', t: 'Carta del banco lista', txt: msgCarta(rec) };
+    if (rec.enviadoEn || rec.estado !== 'activo') return null;
+    if (!m.invitacion) return { id: 'invitacion', t: 'Invitación', txt: msgInvitacion(rec) };
+    if (rec.lab.referimiento && !rec.lab.asistio && !m.lab) return { id: 'lab', t: 'Ya puede ir al laboratorio', txt: msgLab(rec) };
+    return { id: 'recordatorio', t: 'Recordatorio', txt: msgRecordatorio(rec) };
+  }
+  /* Horas de ingreso de siempre (6:00 a. m. a 8:00 p. m., cada media hora) */
+  var HORAS_INGRESO = (function () { var a = []; for (var m = 6 * 60; m <= 20 * 60; m += 30) { var h = Math.floor(m / 60), mi = m % 60, v = (h < 10 ? '0' : '') + h + ':' + (mi ? '30' : '00'); a.push([v, ((h + 11) % 12 + 1) + ':' + (mi ? '30' : '00') + (h < 12 ? ' a. m.' : ' p. m.')]); } return a; })();
+  /* Sucursales y direcciones ya usadas en otros ingresos */
+  function sucursalesConocidas() {
+    var vistos = {}, out = [];
+    LISTA.forEach(function (x) { if (x.ingreso && x.ingreso.sucursal && !vistos[x.ingreso.sucursal.toLowerCase()]) { vistos[x.ingreso.sucursal.toLowerCase()] = 1; out.push(x.ingreso); } });
+    return out;
   }
   function msgCarta(rec) {
     var b = bancoDeTienda(rec.cliente, rec.tienda);
@@ -148,7 +169,14 @@
       if (filtros.q && (r.nombre + ' ' + r.cedula + ' ' + r.telefono).toLowerCase().indexOf(filtros.q.toLowerCase()) < 0) return false;
       return true;
     });
-    app.innerHTML = '<div class="kpis">' +
+    var conHoy = act.filter(function (r) { return (r.hoy || []).length; }).sort(function (a, b) { return a.hoy[0].p - b.hoy[0].p; });
+    var nHoy = conHoy.reduce(function (n, r) { return n + r.hoy.length; }, 0);
+    var hoyHtml = '<div class="card hoy"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h3 style="margin:0">Hoy · lo que le toca</h3><span class="pill ' + (nHoy ? 'pend' : 'ok') + '">' + (nHoy ? nHoy + ' pendiente' + (nHoy > 1 ? 's' : '') : 'Todo al día') + '</span></div>' +
+      (conHoy.length ? '<div class="hoy-lista">' + conHoy.map(function (r) {
+        return '<div class="hoy-fila" data-id="' + r.id + '"><div class="hoy-nom"><b>' + esc(r.nombre) + '</b> ' + chipCliente(r.cliente) + '</div><div class="hoy-items">' +
+          r.hoy.map(function (x) { return '<span class="pill ' + (x.p === 1 ? 'mal' : x.p === 2 ? 'pend' : 'gris') + '">' + esc(x.t) + '</span>'; }).join(' ') + '</div></div>';
+      }).join('') + '</div>' : '<p class="small muted" style="margin:8px 0 0">No hay nada pendiente de su lado por ahora.</p>') + '</div>';
+    app.innerHTML = hoyHtml + '<div class="kpis">' +
       '<div class="kpi"><b>' + k.act + '</b><span>En proceso</span></div><div class="kpi"><b>' + k.comp + '</b><span>Completando documentos</span></div>' +
       '<div class="kpi"><b>' + k.dep + '</b><span>En depuración (revisar)</span></div><div class="kpi"><b>' + k.listo + '</b><span>Expedientes listos</span></div>' +
       '<div class="kpi"><b style="color:' + (k.venc ? 'var(--mal)' : 'inherit') + '">' + k.venc + '</b><span>Plazo vencido</span></div></div>' +
@@ -170,7 +198,7 @@
     $('#fc').onchange = function () { filtros.cliente = this.value; vistaLista(true); };
     $('#fe').onchange = function () { filtros.etapa = this.value; vistaLista(true); };
     $('#refrescar').onclick = function () { vistaLista(); };
-    $$('tr.fila').forEach(function (tr) { tr.onclick = function () { abrir(tr.getAttribute('data-id')); }; });
+    $$('tr.fila, .hoy-fila').forEach(function (tr) { tr.onclick = function () { abrir(tr.getAttribute('data-id')); }; });
   }
 
   /* ---------------- Nuevo candidato ---------------- */
@@ -269,9 +297,21 @@
     // Enlace y mensajes
     h += '<div class="card"><div style="display:flex;justify-content:space-between;font-size:.85rem;margin-bottom:6px"><b>Avance del candidato</b><span>' + p.hechos + '/' + p.total + (r.enviadoEn ? ' · Envió completo ' + fechaHora(r.enviadoEn) : ' · Vence ' + fechaHora(venceEn(r))) + '</span></div><div class="barra"><i style="width:' + p.pct + '%"></i></div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="btn sm" id="cpEnlace">Copiar enlace</button><a class="btn sm" target="_blank" href="' + esc(enlace(r)) + '">Abrir como candidato ↗</a>' +
-      '<a class="btn sm ok" target="_blank" href="' + wa(r, msgInvitacion(r)) + '">WhatsApp: invitación</a><button class="btn sm" id="cpInv">Copiar invitación</button><a class="btn sm" target="_blank" href="' + wa(r, msgRecordatorio(r)) + '">WhatsApp: recordatorio</a><button class="btn sm" id="cpRec">Copiar recordatorio</button>' + (r.enviadoEn ? '' : '<button class="btn sm" id="extender">+2 días de plazo</button>') +
+      (r.enviadoEn ? '' : '<button class="btn sm" id="extender">+2 días de plazo</button>') +
         (r.estado === 'activo' || r.estado === 'listo' ? (r.listoIngreso && r.listoIngreso.en ? '<button class="btn sm" id="quitarIngreso">Quitar "listo para ingreso"</button>' : '<button class="btn sm ok" id="listoIngreso">✅ Candidato listo para ingreso</button>') : '') +
         (r.estado === 'activo' ? (r.pausa && r.pausa.activa ? '<button class="btn sm ok" id="reanudar">▶ Reanudar proceso</button>' : '<button class="btn sm" id="pausar">⏸ Pausar proceso</button>' + (r.pausa && r.pausa.reanudado ? '<a class="btn sm ok" target="_blank" href="' + wa(r, msgReanudar(r)) + '">WhatsApp: ya puede continuar</a>' : '')) : '') + '</div>' +
+        (function () { var sm = siguienteMensaje(r), m = r.mensajes || {};
+          function fila(id, t, txt) { return '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px"><span class="small" style="min-width:170px">' + t + (m[id] ? ' <span class="tiny muted">(enviado ' + fechaCorta(m[id]) + ')</span>' : '') + '</span><a class="btn sm" target="_blank" data-msg="' + id + '" href="' + wa(r, txt) + '">WhatsApp</a><button class="btn sm" data-cpmsg="' + id + '">Copiar</button></div>'; }
+          var otros = [['invitacion', 'Invitación', msgInvitacion(r)], ['recordatorio', 'Recordatorio', msgRecordatorio(r)]];
+          if (r.lab.referimiento) otros.push(['lab', 'Ir al laboratorio', msgLab(r)]);
+          if ((r.ingreso || {}).fecha) otros.push(['ingreso', 'Mensaje de ingreso', msgIngreso(r)]);
+          if (r.cartaBancoArchivo && CLIENTES[r.cliente].tiendas) otros.push(['carta', 'Carta del banco', msgCarta(r)]);
+          if (r.pausa && r.pausa.reanudado) otros.push(['reanudar', 'Ya puede continuar', msgReanudar(r)]);
+          MSGS = {}; otros.forEach(function (o) { MSGS[o[0]] = o[2]; }); if (sm) MSGS[sm.id] = sm.txt;
+          return (sm ? '<div class="sig-msg"><b class="small">Siguiente mensaje: ' + esc(sm.t) + '</b><a class="btn sm ok" target="_blank" data-msg="' + sm.id + '" href="' + wa(r, sm.txt) + '">WhatsApp</a><button class="btn sm" data-cpmsg="' + sm.id + '">Copiar</button></div>' :
+            '<div class="sig-msg"><span class="small">No hay mensajes pendientes para este candidato.</span></div>') +
+            '<details class="mas-msg"><summary>Más mensajes</summary>' + otros.map(function (o) { return fila(o[0], o[1], o[2]); }).join('') + '</details>';
+        })() +
         (r.listoIngreso && r.listoIngreso.en ? (function () { var falta = tareasIngreso(r).filter(function (x) { return !(r.tareas || {})[x[0]]; }); return '<div class="aviso ok" style="margin-top:12px"><b>Listo para ingreso</b> desde ' + esc(fechaHora(r.listoIngreso.en)) + '. ' + (falta.length ? 'Solo faltan sus pasos administrativos: ' + falta.map(function (x) { return esc(x[1]); }).join(' · ') + ' (vea "Primer día" abajo).' : '¡Todas las tareas de ingreso están hechas!') + '</div>'; })() : '') +
         (r.pausa && r.pausa.activa ? '<div class="aviso pend" style="margin-top:12px"><b>Proceso en pausa</b> desde ' + esc(fechaHora(r.pausa.desde)) + '. El candidato no puede continuar y su plazo no corre.' + (r.pausa.mensaje ? '<br>Mensaje al candidato: ' + esc(r.pausa.mensaje) : '') + (r.pausa.nota ? '<br>Nota interna: ' + esc(r.pausa.nota) : '') + '</div>' : '') + '</div>';
     var al = alertas(r);
@@ -346,10 +386,11 @@
     // Fecha de ingreso y mensaje de bienvenida
     var ing = r.ingreso || {};
     h += '<div class="card"><h3>Fecha de ingreso y mensaje de bienvenida</h3><p class="small muted">Llénelo cuando tenga la fecha. El mensaje sale listo para WhatsApp' + (docDe(r, 'induccion') ? ', con el enlace a su inducción' : '') + '.</p>' +
-      '<div class="grid g2"><div class="campo"><label>Fecha de ingreso</label><input type="date" id="ingFecha" value="' + esc(ing.fecha || '') + '"></div><div class="campo"><label>Hora</label><input type="time" id="ingHora" value="' + esc(ing.hora || '') + '"></div>' +
-      '<div class="campo"><label>Sucursal</label><input id="ingSucursal" placeholder="Ej.: Altice Villa Mella" value="' + esc(ing.sucursal || r.tienda || '') + '"></div><div class="campo"><label>Dirección</label><input id="ingDireccion" placeholder="Si la deja vacía dice: Pendiente confirmar" value="' + esc(ing.direccion || '') + '"></div></div>' +
+      '<div class="grid g2"><div class="campo"><label>Fecha de ingreso</label><input type="date" id="ingFecha" value="' + esc(ing.fecha || '') + '"></div><div class="campo"><label>Hora</label><select id="ingHora"><option value="">Elija la hora…</option>' + HORAS_INGRESO.map(function (hh) { return '<option value="' + hh[0] + '"' + (ing.hora === hh[0] ? ' selected' : '') + '>' + hh[1] + '</option>'; }).join('') +
+        (ing.hora && !HORAS_INGRESO.some(function (hh) { return hh[0] === ing.hora; }) ? '<option value="' + esc(ing.hora) + '" selected>' + esc(ing.hora) + ' (revisar)</option>' : '') + '</select></div>' +
+      '<div class="campo"><label>Sucursal</label><input id="ingSucursal" list="ingSucs" placeholder="Ej.: Altice Villa Mella" value="' + esc(ing.sucursal || r.tienda || '') + '"><datalist id="ingSucs">' + sucursalesConocidas().map(function (x) { return '<option value="' + esc(x.sucursal) + '">'; }).join('') + '</datalist></div><div class="campo"><label>Dirección</label><input id="ingDireccion" placeholder="Si la deja vacía dice: Pendiente confirmar" value="' + esc(ing.direccion || '') + '"></div></div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn sm pri" id="ingGuardar">Guardar fecha</button>' +
-      (ing.fecha ? '<a class="btn sm ok" target="_blank" href="' + wa(r, msgIngreso(r)) + '">WhatsApp: mensaje de ingreso</a><button class="btn sm" id="cpIng">Copiar mensaje de ingreso</button>' : '') +
+      (ing.fecha ? '<a class="btn sm ok" target="_blank" data-msg="ingreso" href="' + wa(r, msgIngreso(r)) + '">WhatsApp: mensaje de ingreso</a><button class="btn sm" id="cpIng">Copiar mensaje de ingreso</button>' : '') +
       (!c.tiendas ? '<label class="btn sm">' + (r.cartaBancoArchivo ? 'Cambiar carta de nómina' : '⬆ Subir carta de nómina') + '<input type="file" class="hidden" id="upCartaIng" accept="application/pdf,image/*"></label>' + (r.cartaBancoArchivo ? '<button class="btn sm" data-ver="' + r.cartaBancoArchivo.fileId + '">👁 Ver carta</button>' : '') : '') + '</div>' +
       (!c.tiendas ? '<p class="tiny muted" style="margin-top:6px">Si sube la carta aquí, el candidato la descarga desde su enlace y el mensaje se lo indica. Si no, adjúntela en WhatsApp.</p>' : '') + '</div>';
 
@@ -439,7 +480,9 @@
     var r = REC;
     $('#cerrar').onclick = cerrar;
     $('#cpEnlace').onclick = function () { copiar(enlace(r)); };
-    $('#cpInv').onclick = function () { copiar(msgInvitacion(r)); }; $('#cpRec').onclick = function () { copiar(msgRecordatorio(r)); };
+    function marcarMsg(id) { if (!id) return; setTimeout(function () { cambiar([['mensajes.' + id, ahoraISO()]], 'Mensaje marcado como enviado'); }, 300); }
+    $$('[data-msg]').forEach(function (a) { a.addEventListener('click', function () { marcarMsg(a.getAttribute('data-msg')); }); });
+    $$('[data-cpmsg]').forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-cpmsg'); copiar(MSGS[id]); marcarMsg(id); }; });
     var bli = $('#listoIngreso'); if (bli) bli.onclick = function () {
       var faltan = docsDe(r).filter(function (d) { return d.tipo !== 'induccion' && !pasoHecho(r, d.id); }).map(function (d) { return '• ' + (d.corto || d.titulo); });
       var dp = depuracion(r), dep2 = [['docs', 'Documentos aprobados'], ['lab', 'Evaluación pre empleo (apto)'], ['referencia', 'Referencia verificada'], ['familiares', 'Familiares verificados']].filter(function (x) { return dp[x[0]] !== 'ok' && dp[x[0]] !== 'na'; }).map(function (x) { return '• ' + x[1]; });
@@ -497,11 +540,18 @@
     $('#upRes').onchange = function () { subirLab(this, 'resultado'); };
     var uc = $('#upCarta'); if (uc) uc.onchange = function () { subirLab(this, 'cartaBanco'); };
     var uci = $('#upCartaIng'); if (uci) uci.onchange = function () { subirLab(this, 'cartaBanco'); };
+    $('#ingSucursal').onchange = function () {
+      var k = sucursalesConocidas().filter(function (x) { return x.sucursal.toLowerCase() === $('#ingSucursal').value.trim().toLowerCase(); })[0];
+      if (k && k.direccion && !$('#ingDireccion').value.trim()) { $('#ingDireccion').value = k.direccion; toast('Dirección completada', 'ok'); }
+    };
     $('#ingGuardar').onclick = function () {
       var f = $('#ingFecha').value; if (!f) return toast('Indique la fecha de ingreso', 'mal');
+      if (!$('#ingHora').value) return toast('Elija la hora de ingreso', 'mal');
+      if ($('#ingHora').value < '06:00' && !confirm('La hora es de madrugada (' + $('#ingHora').value + '). ¿Es correcta?')) return;
+      if (new Date(f + 'T23:59:59') < new Date() && !confirm('La fecha ya pasó. ¿Guardarla de todos modos?')) return;
       cambiar([['ingreso.fecha', f], ['ingreso.hora', $('#ingHora').value], ['ingreso.sucursal', $('#ingSucursal').value.trim()], ['ingreso.direccion', $('#ingDireccion').value.trim()]], 'Fecha de ingreso guardada');
     };
-    var cpi = $('#cpIng'); if (cpi) cpi.onclick = function () { copiar(msgIngreso(r)); };
+    var cpi = $('#cpIng'); if (cpi) cpi.onclick = function () { copiar(msgIngreso(r)); marcarMsg('ingreso'); };
     $('#labRes').onchange = function () { cambiar([['lab.resultado', this.value]], 'Resultado guardado'); };
     $('#labNotas').onchange = function () { cambiar([['lab.notas', this.value]]); };
     var claveRefA = 'refadmin_' + r.id;

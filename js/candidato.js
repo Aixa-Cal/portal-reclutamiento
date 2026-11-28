@@ -418,6 +418,13 @@
       var clave = 'borrador_' + token + '_' + docId;
       var local = null; try { local = JSON.parse(localStorage.getItem(clave)); } catch (e) {}
       llenarForm(form, local || ((V.docs[docId].datos || {}).borrador) || null);
+      /* Las referencias ya dadas en el paso de referencia pasan solas a la solicitud */
+      var refD = (V.docs.referencia && V.docs.referencia.datos) || {};
+      if (docId === 'solicitud' && refD.refs && refD.refs.length && !local && !((V.docs[docId].datos || {}).borrador)) {
+        if (refD.primerEmpleo) llenarForm(form, { primerEmpleo: true, refPersonales: refD.refs.filter(function (x) { return x.nombre; }).map(function (x) { return { nombre: x.nombre, telefono: x.telefono, ocupacion: x.ocupacion || x.relacion || '' }; }) });
+        else llenarForm(form, { empleos: refD.refs.filter(function (x) { return x.empresa; }).map(function (x) { return { empresa: x.empresa, telefono: x.telefono, jefe: x.nombre + (x.cargo ? ' (' + x.cargo + ')' : ''), salida: x.fechaSalida || '' }; }) });
+        var pe = $('[name=primerEmpleo]', form); if (pe) pe.dispatchEvent(new Event('change', { bubbles: true }));
+      }
       $('[data-firmar]', paso).insertAdjacentHTML('beforebegin', '<p class="tiny muted" id="estadoBorrador" style="text-align:center;margin:0 0 6px">Lo que escriba se guarda solo. Puede cerrar y volver luego.</p>');
       var tGuardar = null;
       var guardarBorrador = function () {
