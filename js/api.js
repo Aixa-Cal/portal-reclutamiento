@@ -27,10 +27,20 @@ var API = (function () {
   function ext(n, m) { var x = /\.([a-z0-9]{2,5})$/i.exec(n || ''); return x ? x[1].toLowerCase() : (/pdf/.test(m) ? 'pdf' : /png/.test(m) ? 'png' : 'jpg'); }
   function porToken(db, t) { for (var k in db) if (db[k].token === t) return db[k]; throw new Error('Enlace no válido o vencido. Escríbanos por WhatsApp.'); }
   function porId(db, id) { if (!db[id]) throw new Error('Candidato no encontrado'); return db[id]; }
-  var CLAVE_DEMO = 'demo';
+  var CLAVE_DEMO = 'demo'; try { CLAVE_DEMO = localStorage.getItem('demo_clave') || 'demo'; } catch (e) {}
 
   var A = {
     'cand.ver': async function (db, r) { return vistaCandidato(porToken(db, r.token)); },
+    'clave.olvido': async function (db, r) {
+      if (['aixa@alconia.com', 'empleosinforma@gmail.com'].indexOf(String(r.correo || '').trim().toLowerCase()) < 0) return { enviado: true };
+      var t = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2); localStorage.setItem('demo_reset', t);
+      return { enviado: true, demoEnlace: location.href.split('?')[0] + '?reset=' + t };
+    },
+    'clave.nueva': async function (db, r) {
+      if (!r.token || localStorage.getItem('demo_reset') !== r.token) throw new Error('El enlace venció o ya se usó. Pida otro con "¿Olvidó su clave?".');
+      if (String(r.clave || '').trim().length < 8) throw new Error('La clave debe tener al menos 8 caracteres.');
+      CLAVE_DEMO = String(r.clave).trim(); localStorage.setItem('demo_clave', CLAVE_DEMO); localStorage.removeItem('demo_reset'); return { ok: true };
+    },
     'val.ver': async function (db, r) { return vistaValidacion(porToken(db, r.token), r.codigo); },
     'val.guardar': async function (db, r) { var rec = porToken(db, r.token); aplicarValidacion(rec, r.codigo, r.formulario, r.resultado); guardar(db); return vistaValidacion(rec, r.codigo); },
     'cand.subir': async function (db, r) {
@@ -83,7 +93,7 @@ var API = (function () {
 
   async function local(action, payload) {
     payload = payload || {};
-    if (action.indexOf('admin.') === 0 && payload.key !== CLAVE_DEMO) throw new Error('Clave incorrecta (en modo demostración la clave es: demo)');
+    if (action.indexOf('admin.') === 0 && String(payload.key || '').trim().toLowerCase() !== CLAVE_DEMO.toLowerCase()) throw new Error('Clave incorrecta');
     var fn = A[action]; if (!fn) throw new Error('Acción no válida');
     var db = cargar();
     var out = await fn(db, payload);

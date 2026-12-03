@@ -166,9 +166,38 @@
   /* ---------------- Login ---------------- */
   function login() {
     $('#nav').classList.add('hidden'); $('#salir').classList.add('hidden');
-    app.innerHTML = '<div class="card login"><h2>Entrar al panel</h2><p class="muted small">Solo para RRHH.</p><div class="campo"><label>Clave</label><input type="password" id="clave" autofocus></div><button class="btn pri block" id="entrar">Entrar</button></div>';
+    app.innerHTML = '<div class="card login"><h2>Entrar al panel</h2><p class="muted small">Solo para RRHH.</p><div class="campo"><label>Clave</label><input type="password" id="clave" autofocus></div><button class="btn pri block" id="entrar">Entrar</button><p class="small" style="text-align:center;margin:14px 0 0"><a href="#" id="olvido">¿Olvidó su clave? Entrar con mi correo</a></p></div>';
+    $('#olvido').onclick = function (e) { e.preventDefault(); olvido(); };
     async function entrar() { KEY = $('#clave').value; try { LISTA = await call('admin.lista'); localStorage.setItem('ate_admin_key', KEY); inicio(); } catch (e) { toast(e.message, 'mal'); } }
     $('#entrar').onclick = entrar; $('#clave').onkeydown = function (e) { if (e.key === 'Enter') entrar(); };
+  }
+  function olvido() {
+    app.innerHTML = '<div class="card login"><h2>¿Olvidó su clave?</h2><p class="muted small">Escriba su correo de RRHH. Le enviaremos un enlace para elegir una clave nueva.</p><div class="campo"><label>Correo</label><input type="email" id="olvCorreo" autofocus placeholder="nombre@correo.com"></div><button class="btn pri block" id="olvEnviar">Enviarme el enlace</button><p class="small" style="text-align:center;margin:14px 0 0"><a href="#" id="olvVolver">Volver</a></p></div>';
+    $('#olvVolver').onclick = function (e) { e.preventDefault(); login(); };
+    async function enviar() {
+      var c = $('#olvCorreo').value.trim(); if (!/@/.test(c)) return toast('Escriba su correo', 'mal');
+      var b = $('#olvEnviar'); b.disabled = true; b.textContent = 'Enviando…';
+      try {
+        var res = await API.call('clave.olvido', { correo: c });
+        app.innerHTML = '<div class="card login"><h2>Revise su correo</h2><p>Si <b>' + esc(c) + '</b> es un correo autorizado, le llegó un enlace para elegir su clave nueva.</p><p class="muted small">El enlace sirve una sola vez, por 30 minutos. Si no lo ve, revise "Spam" o "Promociones".</p>' + (res.demoEnlace ? '<p class="small"><a id="demoReset" href="' + esc(res.demoEnlace) + '">(demostración) abrir enlace</a></p>' : '') + '<p class="small" style="text-align:center"><a href="#" id="olvVolver">Volver</a></p></div>';
+        $('#olvVolver').onclick = function (e) { e.preventDefault(); login(); };
+      } catch (e) { toast(e.message, 'mal'); b.disabled = false; b.textContent = 'Enviarme el enlace'; }
+    }
+    $('#olvEnviar').onclick = enviar; $('#olvCorreo').onkeydown = function (e) { if (e.key === 'Enter') enviar(); };
+  }
+  function claveNueva(token) {
+    $('#nav').classList.add('hidden'); $('#salir').classList.add('hidden');
+    app.innerHTML = '<div class="card login"><h2>Elija su clave nueva</h2><p class="muted small">Mínimo 8 caracteres. Anótela en un lugar seguro.</p><div class="campo"><label>Clave nueva</label><input type="password" id="cn1" autofocus></div><div class="campo"><label>Repita la clave</label><input type="password" id="cn2"></div><button class="btn pri block" id="cnGuardar">Guardar y entrar</button></div>';
+    async function guardar() {
+      var a = $('#cn1').value.trim(), b = $('#cn2').value.trim();
+      if (a.length < 8) return toast('Mínimo 8 caracteres', 'mal'); if (a !== b) return toast('Las dos claves no son iguales', 'mal');
+      try {
+        await API.call('clave.nueva', { token: token, clave: a });
+        history.replaceState(null, '', location.pathname); KEY = a; localStorage.setItem('ate_admin_key', KEY);
+        LISTA = await call('admin.lista'); toast('Clave nueva guardada', 'ok'); inicio();
+      } catch (e) { toast(e.message, 'mal'); }
+    }
+    $('#cnGuardar').onclick = guardar; $('#cn2').onkeydown = function (e) { if (e.key === 'Enter') guardar(); };
   }
   $('#salir').onclick = function () { localStorage.removeItem('ate_admin_key'); sessionStorage.removeItem('ate_admin_key'); KEY = ''; login(); };
   $$('#nav .tab').forEach(function (t) { t.onclick = function () { $$('#nav .tab').forEach(function (x) { x.classList.remove('on'); }); t.classList.add('on'); t.getAttribute('data-vista') === 'nuevo' ? vistaNuevo() : vistaLista(); }; });
@@ -640,5 +669,7 @@
 
   /* ---------------- Arranque ---------------- */
   if (KEY) app.innerHTML = '<div class="vacio">Cargando…</div>';
-  if (KEY) call('admin.lista').then(function (l) { LISTA = l; inicio(); }, login); else login();
+  var tokenReset = new URLSearchParams(location.search).get('reset');
+  if (tokenReset) claveNueva(tokenReset);
+  else if (KEY) call('admin.lista').then(function (l) { LISTA = l; inicio(); }, login); else login();
 })();

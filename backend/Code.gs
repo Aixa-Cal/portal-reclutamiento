@@ -11,6 +11,8 @@
    ============================================================ */
 var CORREO_AVISOS = 'aixa@alconia.com'; // a dónde llega el aviso cuando un candidato termina
 var URL_PANEL = 'https://aixa-cal.github.io/portal-reclutamiento/';
+// Correos que pueden recuperar la clave del panel ("¿Olvidó su clave?")
+var CORREOS_ADMIN = ['aixa@alconia.com', 'empleosinforma@gmail.com'];
 
 function doGet() { return salida_({ ok: true, app: 'Portal de Reclutamiento ATE', hora: ahoraISO() }); }
 
@@ -68,6 +70,28 @@ var ACCIONES_ = {
         rec.referencia.verificadoPor + ' validó la referencia de ' + rec.nombre + '.\nResultado: ' + rec.referencia.resultado + '\n\nRevísela en el panel: ' + URL_PANEL);
     } catch (x) {}
     return vistaValidacion(rec, r.codigo);
+  },
+  /* ¿Olvidó su clave? Envía un enlace de un solo uso (30 minutos) al correo autorizado */
+  'clave.olvido': function (r) {
+    var correo = String(r.correo || '').trim().toLowerCase(), p = props_();
+    var ultimo = Number(p.getProperty('RESET_ULTIMO') || 0);
+    if (Date.now() - ultimo < 60000) throw new Error('Espere un minuto antes de pedir otro enlace.');
+    p.setProperty('RESET_ULTIMO', String(Date.now()));
+    if (CORREOS_ADMIN.indexOf(correo) >= 0) {
+      var t = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 8);
+      p.setProperty('RESET_TOKEN', JSON.stringify({ t: t, vence: Date.now() + 30 * 60000 }));
+      MailApp.sendEmail(correo, 'Entrar al panel de reclutamiento – nueva clave',
+        'Hola.\n\nAlguien pidió entrar al panel de RRHH con este correo.\n\nPara elegir una clave nueva, abra este enlace (sirve una sola vez, por 30 minutos):\n' + URL_PANEL + '?reset=' + t +
+        '\n\nSi usted no lo pidió, ignore este correo: su clave actual sigue igual.');
+    }
+    return { enviado: true };
+  },
+  'clave.nueva': function (r) {
+    var p = props_(), d = JSON.parse(p.getProperty('RESET_TOKEN') || 'null'), clave = String(r.clave || '').trim();
+    if (!d || d.t !== String(r.token || '') || Date.now() > d.vence) throw new Error('El enlace venció o ya se usó. Pida otro con "¿Olvidó su clave?".');
+    if (clave.length < 8) throw new Error('La clave debe tener al menos 8 caracteres.');
+    p.setProperty('ADMIN_KEY', clave); p.deleteProperty('RESET_TOKEN');
+    return { ok: true };
   },
   'cand.enviar': function (r) {
     var rec = porToken_(r.token); enviarExpediente(rec); guardar_(rec);
