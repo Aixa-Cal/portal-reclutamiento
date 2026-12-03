@@ -27,20 +27,19 @@ var API = (function () {
   function ext(n, m) { var x = /\.([a-z0-9]{2,5})$/i.exec(n || ''); return x ? x[1].toLowerCase() : (/pdf/.test(m) ? 'pdf' : /png/.test(m) ? 'png' : 'jpg'); }
   function porToken(db, t) { for (var k in db) if (db[k].token === t) return db[k]; throw new Error('Enlace no válido o vencido. Escríbanos por WhatsApp.'); }
   function porId(db, id) { if (!db[id]) throw new Error('Candidato no encontrado'); return db[id]; }
-  var CLAVE_DEMO = 'demo'; try { CLAVE_DEMO = localStorage.getItem('demo_clave') || 'demo'; } catch (e) {}
+  var CLAVE_DEMO = 'demo';
+  var KV = { get: function (k) { return localStorage.getItem('demo_auth_' + k); }, set: function (k, v) { localStorage.setItem('demo_auth_' + k, v); }, del: function (k) { localStorage.removeItem('demo_auth_' + k); },
+    keys: function () { var o = []; for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k.indexOf('demo_auth_') === 0) o.push(k.slice(10)); } return o; } };
 
   var A = {
     'cand.ver': async function (db, r) { return vistaCandidato(porToken(db, r.token)); },
-    'clave.olvido': async function (db, r) {
-      if (['aixa@alconia.com', 'empleosinforma@gmail.com'].indexOf(String(r.correo || '').trim().toLowerCase()) < 0) return { enviado: true };
-      var t = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2); localStorage.setItem('demo_reset', t);
-      return { enviado: true, demoEnlace: location.href.split('?')[0] + '?reset=' + t };
-    },
-    'clave.nueva': async function (db, r) {
-      if (!r.token || localStorage.getItem('demo_reset') !== r.token) throw new Error('El enlace venció o ya se usó. Pida otro con "¿Olvidó su clave?".');
-      if (String(r.clave || '').trim().length < 8) throw new Error('La clave debe tener al menos 8 caracteres.');
-      CLAVE_DEMO = String(r.clave).trim(); localStorage.setItem('demo_clave', CLAVE_DEMO); localStorage.removeItem('demo_reset'); return { ok: true };
-    },
+    'sesion.codigo': async function (db, r) { var res = authPedirCodigo(KV, r.correo, Date.now(), Math.random); return { enviado: true, demoCodigo: res ? res.codigo : '' }; },
+    'sesion.entrar': async function (db, r) { return authEntrar(KV, r.correo, r.codigo, Date.now(), Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)); },
+    'sesion.salir': async function (db, r) { authSalir(KV, r.sesion); return { ok: true }; },
+    'admin.yo': async function (db, r) { return r._u; },
+    'admin.usuarios': async function () { return authUsuarios(KV); },
+    'admin.usuarioGuardar': async function (db, r) { return authGuardarUsuario(KV, r._u, r.usuario || {}); },
+    'admin.usuarioQuitar': async function (db, r) { return authQuitarUsuario(KV, r._u, r.correo); },
     'val.ver': async function (db, r) { return vistaValidacion(porToken(db, r.token), r.codigo); },
     'val.guardar': async function (db, r) { var rec = porToken(db, r.token); aplicarValidacion(rec, r.codigo, r.formulario, r.resultado); guardar(db); return vistaValidacion(rec, r.codigo); },
     'cand.subir': async function (db, r) {
@@ -93,7 +92,8 @@ var API = (function () {
 
   async function local(action, payload) {
     payload = payload || {};
-    if (action.indexOf('admin.') === 0 && String(payload.key || '').trim().toLowerCase() !== CLAVE_DEMO.toLowerCase()) throw new Error('Clave incorrecta');
+    if (action.indexOf('admin.') === 0 && payload.sesion) { payload._u = authSesion(KV, payload.sesion, Date.now()); if (!payload._u) throw new Error('Sesión vencida. Entre de nuevo con su correo.'); }
+    else if (action.indexOf('admin.') === 0) { if (String(payload.key || '').trim().toLowerCase() !== CLAVE_DEMO) throw new Error('Clave incorrecta (en modo demostración la clave es: demo)'); payload._u = { correo: '', nombre: 'Clave maestra', rol: 'admin' }; }
     var fn = A[action]; if (!fn) throw new Error('Acción no válida');
     var db = cargar();
     var out = await fn(db, payload);

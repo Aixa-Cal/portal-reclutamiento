@@ -10,8 +10,6 @@
    ============================================================ */
 var CORREO_AVISOS = 'aixa@alconia.com'; // a dónde llega el aviso cuando un candidato termina
 var URL_PANEL = 'https://aixa-cal.github.io/portal-reclutamiento/';
-// Correos que pueden recuperar la clave del panel ("¿Olvidó su clave?")
-var CORREOS_ADMIN = ['aixa@alconia.com', 'empleosinforma@gmail.com'];
 
 function doGet() { return salida_({ ok: true, app: 'Portal de Reclutamiento ATE', hora: ahoraISO() }); }
 
@@ -20,7 +18,11 @@ function doPost(e) {
   try {
     var req = JSON.parse(e.postData.contents);
     var a = String(req.action || '');
-    if (a.indexOf('admin.') === 0) {
+    if (a.indexOf('admin.') === 0 && req.sesion) {
+      req._u = authSesion(kv_(), String(req.sesion), Date.now());
+      if (!req._u) throw new Error('Sesión vencida. Entre de nuevo con su correo.');
+    } else if (a.indexOf('admin.') === 0) {
+      req._u = { correo: '', nombre: 'Clave maestra', rol: 'admin' };
       var guardada = props_().getProperty('ADMIN_KEY'), dada = String(req.key || '').trim();
       if (!guardada) {
         if (dada.length < 8) throw new Error('Primera vez: elija una clave de al menos 8 caracteres. Esa será su clave del panel.');
@@ -70,28 +72,19 @@ var ACCIONES_ = {
     } catch (x) {}
     return vistaValidacion(rec, r.codigo);
   },
-  /* ¿Olvidó su clave? Envía un enlace de un solo uso (30 minutos) al correo autorizado */
-  'clave.olvido': function (r) {
-    var correo = String(r.correo || '').trim().toLowerCase(), p = props_();
-    var ultimo = Number(p.getProperty('RESET_ULTIMO') || 0);
-    if (Date.now() - ultimo < 60000) throw new Error('Espere un minuto antes de pedir otro enlace.');
-    p.setProperty('RESET_ULTIMO', String(Date.now()));
-    if (CORREOS_ADMIN.indexOf(correo) >= 0) {
-      var t = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 8);
-      p.setProperty('RESET_TOKEN', JSON.stringify({ t: t, vence: Date.now() + 30 * 60000 }));
-      MailApp.sendEmail(correo, 'Entrar al panel de reclutamiento – nueva clave',
-        'Hola.\n\nAlguien pidió entrar al panel de RRHH con este correo.\n\nPara elegir una clave nueva, abra este enlace (sirve una sola vez, por 30 minutos):\n' + URL_PANEL + '?reset=' + t +
-        '\n\nSi usted no lo pidió, ignore este correo: su clave actual sigue igual.');
-    }
+  /* Acceso individual por correo */
+  'sesion.codigo': function (r) {
+    var res = authPedirCodigo(kv_(), r.correo, Date.now(), Math.random);
+    if (res) MailApp.sendEmail(res.usuario.correo, 'Su código para entrar: ' + res.codigo,
+      'Hola, ' + res.usuario.nombre + '.\n\nSu código para entrar al panel de reclutamiento es:\n\n    ' + res.codigo + '\n\nVence en 10 minutos. Si usted no lo pidió, ignore este correo.');
     return { enviado: true };
   },
-  'clave.nueva': function (r) {
-    var p = props_(), d = JSON.parse(p.getProperty('RESET_TOKEN') || 'null'), clave = String(r.clave || '').trim();
-    if (!d || d.t !== String(r.token || '') || Date.now() > d.vence) throw new Error('El enlace venció o ya se usó. Pida otro con "¿Olvidó su clave?".');
-    if (clave.length < 8) throw new Error('La clave debe tener al menos 8 caracteres.');
-    p.setProperty('ADMIN_KEY', clave); p.deleteProperty('RESET_TOKEN');
-    return { ok: true };
-  },
+  'sesion.entrar': function (r) { return authEntrar(kv_(), r.correo, r.codigo, Date.now(), Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '')); },
+  'sesion.salir': function (r) { authSalir(kv_(), r.sesion); return { ok: true }; },
+  'admin.yo': function (r) { return r._u; },
+  'admin.usuarios': function (r) { return authUsuarios(kv_()); },
+  'admin.usuarioGuardar': function (r) { return authGuardarUsuario(kv_(), r._u, r.usuario || {}); },
+  'admin.usuarioQuitar': function (r) { return authQuitarUsuario(kv_(), r._u, r.correo); },
   'cand.enviar': function (r) {
     var rec = porToken_(r.token); enviarExpediente(rec); guardar_(rec);
     try {
@@ -147,6 +140,11 @@ var ACCIONES_ = {
 };
 
 /* ---------------- almacenamiento ---------------- */
+/* Almacén de accesos (correos, códigos y sesiones) en las propiedades del script */
+function kv_() {
+  var p = props_();
+  return { get: function (k) { return p.getProperty(k); }, set: function (k, v) { p.setProperty(k, v); }, del: function (k) { p.deleteProperty(k); }, keys: function () { return p.getKeys(); } };
+}
 function props_() { return PropertiesService.getScriptProperties(); }
 
 function hoja_() {

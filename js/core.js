@@ -581,3 +581,66 @@ function ordenarLados(def, archivos) {
   if (!def || !def.lados) return archivos || [];
   return (archivos || []).slice().sort(function (a, b) { return def.lados.indexOf(a.lado) - def.lados.indexOf(b.lado); });
 }
+
+/* ---------- Acceso individual: cada persona entra con su correo y un código ----------
+   kv = almacén { get(k), set(k, v), del(k), keys() }. Lo usan el servidor y el modo demostración. */
+var USUARIOS_INICIALES = [{ correo: 'aixa@alconia.com', nombre: 'Aixa Castillo', rol: 'admin' }, { correo: 'empleosinforma@gmail.com', nombre: 'Empleos Informa', rol: 'admin' }];
+var SESION_DIAS = 30;
+function normCorreo(c) { return String(c || '').trim().toLowerCase(); }
+function authUsuarios(kv) {
+  var u = null; try { u = JSON.parse(kv.get('USUARIOS') || 'null'); } catch (e) {}
+  if (!u || !u.length) { u = JSON.parse(JSON.stringify(USUARIOS_INICIALES)); kv.set('USUARIOS', JSON.stringify(u)); }
+  return u;
+}
+function authUsuario(kv, correo) { correo = normCorreo(correo); return authUsuarios(kv).filter(function (x) { return x.correo === correo; })[0] || null; }
+function authLimpiar(kv, ahora) {
+  kv.keys().forEach(function (k) { if (/^(SES_|COD_)/.test(k)) { try { var d = JSON.parse(kv.get(k)); if (!d || d.vence < ahora) kv.del(k); } catch (e) { kv.del(k); } } });
+}
+/* Devuelve el código si el correo está autorizado (para enviarlo por correo); si no, null. Nunca dice si el correo existe. */
+function authPedirCodigo(kv, correo, ahora, azar) {
+  correo = normCorreo(correo); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) throw new Error('Escriba un correo válido.');
+  var u = authUsuario(kv, correo); if (!u) return null;
+  var k = 'COD_' + correo, prev = null; try { prev = JSON.parse(kv.get(k) || 'null'); } catch (e) {}
+  if (prev && prev.creado && ahora - prev.creado < 60000) throw new Error('Ya le enviamos un código. Espere un minuto para pedir otro.');
+  var codigo = String(100000 + Math.floor(azar() * 900000));
+  kv.set(k, JSON.stringify({ codigo: codigo, vence: ahora + 10 * 60000, creado: ahora, intentos: 0 }));
+  return { codigo: codigo, usuario: u };
+}
+function authEntrar(kv, correo, codigo, ahora, token) {
+  correo = normCorreo(correo); var k = 'COD_' + correo, d = null; try { d = JSON.parse(kv.get(k) || 'null'); } catch (e) {}
+  var u = authUsuario(kv, correo);
+  if (!u || !d || d.vence < ahora) throw new Error('El código venció. Pida uno nuevo.');
+  if (String(codigo || '').replace(/\D/g, '') !== d.codigo) {
+    d.intentos = (d.intentos || 0) + 1;
+    if (d.intentos >= 5) { kv.del(k); throw new Error('Demasiados intentos. Pida un código nuevo.'); }
+    kv.set(k, JSON.stringify(d)); throw new Error('Código incorrecto. Revise el correo e intente de nuevo.');
+  }
+  kv.del(k); authLimpiar(kv, ahora);
+  kv.set('SES_' + token, JSON.stringify({ correo: correo, vence: ahora + SESION_DIAS * 86400000 }));
+  return { sesion: token, correo: u.correo, nombre: u.nombre, rol: u.rol };
+}
+function authSesion(kv, token, ahora) {
+  if (!token) return null; var d = null; try { d = JSON.parse(kv.get('SES_' + token) || 'null'); } catch (e) {}
+  if (!d || d.vence < ahora) return null;
+  return authUsuario(kv, d.correo);
+}
+function authSalir(kv, token) { if (token) kv.del('SES_' + token); }
+function authGuardarUsuario(kv, yo, datos) {
+  if (!yo || yo.rol !== 'admin') throw new Error('Solo una administradora puede manejar los accesos.');
+  var correo = normCorreo(datos.correo), nombre = String(datos.nombre || '').trim(), rol = datos.rol === 'admin' ? 'admin' : 'rrhh';
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) throw new Error('Escriba un correo válido.');
+  if (!nombre) throw new Error('Escriba el nombre de la persona.');
+  var lista = authUsuarios(kv).filter(function (x) { return x.correo !== correo; });
+  if (correo === yo.correo && rol !== 'admin') throw new Error('No puede quitarse a sí misma el permiso de administradora.');
+  lista.push({ correo: correo, nombre: nombre, rol: rol }); kv.set('USUARIOS', JSON.stringify(lista));
+  return lista;
+}
+function authQuitarUsuario(kv, yo, correo) {
+  if (!yo || yo.rol !== 'admin') throw new Error('Solo una administradora puede manejar los accesos.');
+  correo = normCorreo(correo); if (correo === yo.correo) throw new Error('No puede quitarse su propio acceso.');
+  var lista = authUsuarios(kv).filter(function (x) { return x.correo !== correo; });
+  if (!lista.some(function (x) { return x.rol === 'admin'; })) throw new Error('Debe quedar al menos una administradora.');
+  kv.set('USUARIOS', JSON.stringify(lista));
+  kv.keys().forEach(function (k) { if (/^SES_/.test(k)) { try { if (JSON.parse(kv.get(k)).correo === correo) kv.del(k); } catch (e) {} } });
+  return lista;
+}

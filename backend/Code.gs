@@ -11,8 +11,6 @@
    ============================================================ */
 var CORREO_AVISOS = 'aixa@alconia.com'; // a dónde llega el aviso cuando un candidato termina
 var URL_PANEL = 'https://aixa-cal.github.io/portal-reclutamiento/';
-// Correos que pueden recuperar la clave del panel ("¿Olvidó su clave?")
-var CORREOS_ADMIN = ['aixa@alconia.com', 'empleosinforma@gmail.com'];
 
 function doGet() { return salida_({ ok: true, app: 'Portal de Reclutamiento ATE', hora: ahoraISO() }); }
 
@@ -21,7 +19,11 @@ function doPost(e) {
   try {
     var req = JSON.parse(e.postData.contents);
     var a = String(req.action || '');
-    if (a.indexOf('admin.') === 0) {
+    if (a.indexOf('admin.') === 0 && req.sesion) {
+      req._u = authSesion(kv_(), String(req.sesion), Date.now());
+      if (!req._u) throw new Error('Sesión vencida. Entre de nuevo con su correo.');
+    } else if (a.indexOf('admin.') === 0) {
+      req._u = { correo: '', nombre: 'Clave maestra', rol: 'admin' };
       var guardada = props_().getProperty('ADMIN_KEY'), dada = String(req.key || '').trim();
       if (!guardada) {
         if (dada.length < 8) throw new Error('Primera vez: elija una clave de al menos 8 caracteres. Esa será su clave del panel.');
@@ -71,28 +73,19 @@ var ACCIONES_ = {
     } catch (x) {}
     return vistaValidacion(rec, r.codigo);
   },
-  /* ¿Olvidó su clave? Envía un enlace de un solo uso (30 minutos) al correo autorizado */
-  'clave.olvido': function (r) {
-    var correo = String(r.correo || '').trim().toLowerCase(), p = props_();
-    var ultimo = Number(p.getProperty('RESET_ULTIMO') || 0);
-    if (Date.now() - ultimo < 60000) throw new Error('Espere un minuto antes de pedir otro enlace.');
-    p.setProperty('RESET_ULTIMO', String(Date.now()));
-    if (CORREOS_ADMIN.indexOf(correo) >= 0) {
-      var t = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 8);
-      p.setProperty('RESET_TOKEN', JSON.stringify({ t: t, vence: Date.now() + 30 * 60000 }));
-      MailApp.sendEmail(correo, 'Entrar al panel de reclutamiento – nueva clave',
-        'Hola.\n\nAlguien pidió entrar al panel de RRHH con este correo.\n\nPara elegir una clave nueva, abra este enlace (sirve una sola vez, por 30 minutos):\n' + URL_PANEL + '?reset=' + t +
-        '\n\nSi usted no lo pidió, ignore este correo: su clave actual sigue igual.');
-    }
+  /* Acceso individual por correo */
+  'sesion.codigo': function (r) {
+    var res = authPedirCodigo(kv_(), r.correo, Date.now(), Math.random);
+    if (res) MailApp.sendEmail(res.usuario.correo, 'Su código para entrar: ' + res.codigo,
+      'Hola, ' + res.usuario.nombre + '.\n\nSu código para entrar al panel de reclutamiento es:\n\n    ' + res.codigo + '\n\nVence en 10 minutos. Si usted no lo pidió, ignore este correo.');
     return { enviado: true };
   },
-  'clave.nueva': function (r) {
-    var p = props_(), d = JSON.parse(p.getProperty('RESET_TOKEN') || 'null'), clave = String(r.clave || '').trim();
-    if (!d || d.t !== String(r.token || '') || Date.now() > d.vence) throw new Error('El enlace venció o ya se usó. Pida otro con "¿Olvidó su clave?".');
-    if (clave.length < 8) throw new Error('La clave debe tener al menos 8 caracteres.');
-    p.setProperty('ADMIN_KEY', clave); p.deleteProperty('RESET_TOKEN');
-    return { ok: true };
-  },
+  'sesion.entrar': function (r) { return authEntrar(kv_(), r.correo, r.codigo, Date.now(), Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '')); },
+  'sesion.salir': function (r) { authSalir(kv_(), r.sesion); return { ok: true }; },
+  'admin.yo': function (r) { return r._u; },
+  'admin.usuarios': function (r) { return authUsuarios(kv_()); },
+  'admin.usuarioGuardar': function (r) { return authGuardarUsuario(kv_(), r._u, r.usuario || {}); },
+  'admin.usuarioQuitar': function (r) { return authQuitarUsuario(kv_(), r._u, r.correo); },
   'cand.enviar': function (r) {
     var rec = porToken_(r.token); enviarExpediente(rec); guardar_(rec);
     try {
@@ -148,6 +141,11 @@ var ACCIONES_ = {
 };
 
 /* ---------------- almacenamiento ---------------- */
+/* Almacén de accesos (correos, códigos y sesiones) en las propiedades del script */
+function kv_() {
+  var p = props_();
+  return { get: function (k) { return p.getProperty(k); }, set: function (k, v) { p.setProperty(k, v); }, del: function (k) { p.deleteProperty(k); }, keys: function () { return p.getKeys(); } };
+}
 function props_() { return PropertiesService.getScriptProperties(); }
 
 function hoja_() {
@@ -804,4 +802,67 @@ function asignarLados(rec, docId, archivos) {
 function ordenarLados(def, archivos) {
   if (!def || !def.lados) return archivos || [];
   return (archivos || []).slice().sort(function (a, b) { return def.lados.indexOf(a.lado) - def.lados.indexOf(b.lado); });
+}
+
+/* ---------- Acceso individual: cada persona entra con su correo y un código ----------
+   kv = almacén { get(k), set(k, v), del(k), keys() }. Lo usan el servidor y el modo demostración. */
+var USUARIOS_INICIALES = [{ correo: 'aixa@alconia.com', nombre: 'Aixa Castillo', rol: 'admin' }, { correo: 'empleosinforma@gmail.com', nombre: 'Empleos Informa', rol: 'admin' }];
+var SESION_DIAS = 30;
+function normCorreo(c) { return String(c || '').trim().toLowerCase(); }
+function authUsuarios(kv) {
+  var u = null; try { u = JSON.parse(kv.get('USUARIOS') || 'null'); } catch (e) {}
+  if (!u || !u.length) { u = JSON.parse(JSON.stringify(USUARIOS_INICIALES)); kv.set('USUARIOS', JSON.stringify(u)); }
+  return u;
+}
+function authUsuario(kv, correo) { correo = normCorreo(correo); return authUsuarios(kv).filter(function (x) { return x.correo === correo; })[0] || null; }
+function authLimpiar(kv, ahora) {
+  kv.keys().forEach(function (k) { if (/^(SES_|COD_)/.test(k)) { try { var d = JSON.parse(kv.get(k)); if (!d || d.vence < ahora) kv.del(k); } catch (e) { kv.del(k); } } });
+}
+/* Devuelve el código si el correo está autorizado (para enviarlo por correo); si no, null. Nunca dice si el correo existe. */
+function authPedirCodigo(kv, correo, ahora, azar) {
+  correo = normCorreo(correo); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) throw new Error('Escriba un correo válido.');
+  var u = authUsuario(kv, correo); if (!u) return null;
+  var k = 'COD_' + correo, prev = null; try { prev = JSON.parse(kv.get(k) || 'null'); } catch (e) {}
+  if (prev && prev.creado && ahora - prev.creado < 60000) throw new Error('Ya le enviamos un código. Espere un minuto para pedir otro.');
+  var codigo = String(100000 + Math.floor(azar() * 900000));
+  kv.set(k, JSON.stringify({ codigo: codigo, vence: ahora + 10 * 60000, creado: ahora, intentos: 0 }));
+  return { codigo: codigo, usuario: u };
+}
+function authEntrar(kv, correo, codigo, ahora, token) {
+  correo = normCorreo(correo); var k = 'COD_' + correo, d = null; try { d = JSON.parse(kv.get(k) || 'null'); } catch (e) {}
+  var u = authUsuario(kv, correo);
+  if (!u || !d || d.vence < ahora) throw new Error('El código venció. Pida uno nuevo.');
+  if (String(codigo || '').replace(/\D/g, '') !== d.codigo) {
+    d.intentos = (d.intentos || 0) + 1;
+    if (d.intentos >= 5) { kv.del(k); throw new Error('Demasiados intentos. Pida un código nuevo.'); }
+    kv.set(k, JSON.stringify(d)); throw new Error('Código incorrecto. Revise el correo e intente de nuevo.');
+  }
+  kv.del(k); authLimpiar(kv, ahora);
+  kv.set('SES_' + token, JSON.stringify({ correo: correo, vence: ahora + SESION_DIAS * 86400000 }));
+  return { sesion: token, correo: u.correo, nombre: u.nombre, rol: u.rol };
+}
+function authSesion(kv, token, ahora) {
+  if (!token) return null; var d = null; try { d = JSON.parse(kv.get('SES_' + token) || 'null'); } catch (e) {}
+  if (!d || d.vence < ahora) return null;
+  return authUsuario(kv, d.correo);
+}
+function authSalir(kv, token) { if (token) kv.del('SES_' + token); }
+function authGuardarUsuario(kv, yo, datos) {
+  if (!yo || yo.rol !== 'admin') throw new Error('Solo una administradora puede manejar los accesos.');
+  var correo = normCorreo(datos.correo), nombre = String(datos.nombre || '').trim(), rol = datos.rol === 'admin' ? 'admin' : 'rrhh';
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) throw new Error('Escriba un correo válido.');
+  if (!nombre) throw new Error('Escriba el nombre de la persona.');
+  var lista = authUsuarios(kv).filter(function (x) { return x.correo !== correo; });
+  if (correo === yo.correo && rol !== 'admin') throw new Error('No puede quitarse a sí misma el permiso de administradora.');
+  lista.push({ correo: correo, nombre: nombre, rol: rol }); kv.set('USUARIOS', JSON.stringify(lista));
+  return lista;
+}
+function authQuitarUsuario(kv, yo, correo) {
+  if (!yo || yo.rol !== 'admin') throw new Error('Solo una administradora puede manejar los accesos.');
+  correo = normCorreo(correo); if (correo === yo.correo) throw new Error('No puede quitarse su propio acceso.');
+  var lista = authUsuarios(kv).filter(function (x) { return x.correo !== correo; });
+  if (!lista.some(function (x) { return x.rol === 'admin'; })) throw new Error('Debe quedar al menos una administradora.');
+  kv.set('USUARIOS', JSON.stringify(lista));
+  kv.keys().forEach(function (k) { if (/^SES_/.test(k)) { try { if (JSON.parse(kv.get(k)).correo === correo) kv.del(k); } catch (e) {} } });
+  return lista;
 }

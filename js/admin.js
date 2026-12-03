@@ -4,7 +4,8 @@
   var LISTA = [], REC = null, filtros = { cliente: '', etapa: '', q: '' };
   if (API.demo) $('#demo').classList.remove('hidden');
 
-  function call(a, p) { return API.call(a, Object.assign({ key: KEY }, p || {})); }
+  var SES = localStorage.getItem('ate_sesion') || '', YO = null; try { YO = JSON.parse(localStorage.getItem('ate_yo') || 'null'); } catch (e) {}
+  function call(a, p) { return API.call(a, Object.assign(SES ? { sesion: SES } : { key: KEY }, p || {})); }
   var MARCA0 = null, MSGS = {};
   function temaAdmin(id) {
     aplicarTema(id); var m = document.querySelector('.topbar .marca'); if (!m) return;
@@ -163,46 +164,71 @@
       'Su enlace: ' + enlace(rec) + '\n\n' + empleador(rec.cliente).firmaRRHH;
   }
 
-  /* ---------------- Login ---------------- */
+  /* ---------------- Login: cada persona entra con su correo y un código ---------------- */
   function login() {
-    $('#nav').classList.add('hidden'); $('#salir').classList.add('hidden');
-    app.innerHTML = '<div class="card login"><h2>Entrar al panel</h2><p class="muted small">Solo para RRHH.</p><div class="campo"><label>Clave</label><input type="password" id="clave" autofocus></div><button class="btn pri block" id="entrar">Entrar</button><p class="small" style="text-align:center;margin:14px 0 0"><a href="#" id="olvido">¿Olvidó su clave? Entrar con mi correo</a></p></div>';
-    $('#olvido').onclick = function (e) { e.preventDefault(); olvido(); };
-    async function entrar() { KEY = $('#clave').value; try { LISTA = await call('admin.lista'); localStorage.setItem('ate_admin_key', KEY); inicio(); } catch (e) { toast(e.message, 'mal'); } }
-    $('#entrar').onclick = entrar; $('#clave').onkeydown = function (e) { if (e.key === 'Enter') entrar(); };
-  }
-  function olvido() {
-    app.innerHTML = '<div class="card login"><h2>¿Olvidó su clave?</h2><p class="muted small">Escriba su correo de RRHH. Le enviaremos un enlace para elegir una clave nueva.</p><div class="campo"><label>Correo</label><input type="email" id="olvCorreo" autofocus placeholder="nombre@correo.com"></div><button class="btn pri block" id="olvEnviar">Enviarme el enlace</button><p class="small" style="text-align:center;margin:14px 0 0"><a href="#" id="olvVolver">Volver</a></p></div>';
-    $('#olvVolver').onclick = function (e) { e.preventDefault(); login(); };
-    async function enviar() {
-      var c = $('#olvCorreo').value.trim(); if (!/@/.test(c)) return toast('Escriba su correo', 'mal');
-      var b = $('#olvEnviar'); b.disabled = true; b.textContent = 'Enviando…';
-      try {
-        var res = await API.call('clave.olvido', { correo: c });
-        app.innerHTML = '<div class="card login"><h2>Revise su correo</h2><p>Si <b>' + esc(c) + '</b> es un correo autorizado, le llegó un enlace para elegir su clave nueva.</p><p class="muted small">El enlace sirve una sola vez, por 30 minutos. Si no lo ve, revise "Spam" o "Promociones".</p>' + (res.demoEnlace ? '<p class="small"><a id="demoReset" href="' + esc(res.demoEnlace) + '">(demostración) abrir enlace</a></p>' : '') + '<p class="small" style="text-align:center"><a href="#" id="olvVolver">Volver</a></p></div>';
-        $('#olvVolver').onclick = function (e) { e.preventDefault(); login(); };
-      } catch (e) { toast(e.message, 'mal'); b.disabled = false; b.textContent = 'Enviarme el enlace'; }
+    $('#nav').classList.add('hidden'); $('#salir').classList.add('hidden'); var yoEl = $('#yo'); if (yoEl) yoEl.textContent = '';
+    app.innerHTML = '<div class="card login"><h2>Entrar al panel</h2><p class="muted small">Escriba su correo. Le enviaremos un código de 6 números.</p><div class="campo"><label>Correo</label><input type="email" id="lgCorreo" autofocus placeholder="nombre@correo.com" value="' + esc(localStorage.getItem('ate_ultimo_correo') || '') + '"></div><button class="btn pri block" id="lgPedir">Enviarme el código</button><p class="small" style="text-align:center;margin:14px 0 0"><a href="#" id="lgClave" class="muted">Entrar con clave maestra</a></p></div>';
+    $('#lgClave').onclick = function (e) { e.preventDefault(); loginClave(); };
+    async function pedir() {
+      var c = $('#lgCorreo').value.trim(); if (!/@/.test(c)) return toast('Escriba su correo', 'mal');
+      var b = $('#lgPedir'); b.disabled = true; b.textContent = 'Enviando…';
+      try { var res = await API.call('sesion.codigo', { correo: c }); localStorage.setItem('ate_ultimo_correo', c); pasoCodigo(c, res.demoCodigo); }
+      catch (e) { toast(e.message, 'mal'); b.disabled = false; b.textContent = 'Enviarme el código'; }
     }
-    $('#olvEnviar').onclick = enviar; $('#olvCorreo').onkeydown = function (e) { if (e.key === 'Enter') enviar(); };
+    $('#lgPedir').onclick = pedir; $('#lgCorreo').onkeydown = function (e) { if (e.key === 'Enter') pedir(); };
   }
-  function claveNueva(token) {
-    $('#nav').classList.add('hidden'); $('#salir').classList.add('hidden');
-    app.innerHTML = '<div class="card login"><h2>Elija su clave nueva</h2><p class="muted small">Mínimo 8 caracteres. Anótela en un lugar seguro.</p><div class="campo"><label>Clave nueva</label><input type="password" id="cn1" autofocus></div><div class="campo"><label>Repita la clave</label><input type="password" id="cn2"></div><button class="btn pri block" id="cnGuardar">Guardar y entrar</button></div>';
-    async function guardar() {
-      var a = $('#cn1').value.trim(), b = $('#cn2').value.trim();
-      if (a.length < 8) return toast('Mínimo 8 caracteres', 'mal'); if (a !== b) return toast('Las dos claves no son iguales', 'mal');
+  function pasoCodigo(correo, demoCodigo) {
+    app.innerHTML = '<div class="card login"><h2>Revise su correo</h2><p class="small">Si <b>' + esc(correo) + '</b> tiene acceso, le llegó un código de 6 números. Vence en 10 minutos.</p><p class="muted small">¿No lo ve? Revise "Spam" o "Promociones".</p>' + (demoCodigo ? '<p class="small">(demostración) código: <b id="demoCod">' + demoCodigo + '</b></p>' : '') +
+      '<div class="campo"><label>Código</label><input id="lgCodigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" autofocus style="font-size:22px;letter-spacing:6px;text-align:center"></div><button class="btn pri block" id="lgEntrar">Entrar</button><p class="small" style="text-align:center;margin:14px 0 0"><a href="#" id="lgVolver">Cambiar correo o pedir otro código</a></p></div>';
+    $('#lgVolver').onclick = function (e) { e.preventDefault(); login(); };
+    async function entrar() {
+      var cod = $('#lgCodigo').value.replace(/\D/g, ''); if (cod.length !== 6) return toast('El código tiene 6 números', 'mal');
       try {
-        await API.call('clave.nueva', { token: token, clave: a });
-        history.replaceState(null, '', location.pathname); KEY = a; localStorage.setItem('ate_admin_key', KEY);
-        LISTA = await call('admin.lista'); toast('Clave nueva guardada', 'ok'); inicio();
+        var r = await API.call('sesion.entrar', { correo: correo, codigo: cod });
+        SES = r.sesion; YO = { correo: r.correo, nombre: r.nombre, rol: r.rol }; KEY = '';
+        localStorage.setItem('ate_sesion', SES); localStorage.setItem('ate_yo', JSON.stringify(YO)); localStorage.removeItem('ate_admin_key');
+        LISTA = await call('admin.lista'); inicio();
       } catch (e) { toast(e.message, 'mal'); }
     }
-    $('#cnGuardar').onclick = guardar; $('#cn2').onkeydown = function (e) { if (e.key === 'Enter') guardar(); };
+    $('#lgEntrar').onclick = entrar; $('#lgCodigo').oninput = function () { if (this.value.replace(/\D/g, '').length === 6) entrar(); };
   }
-  $('#salir').onclick = function () { localStorage.removeItem('ate_admin_key'); sessionStorage.removeItem('ate_admin_key'); KEY = ''; login(); };
-  $$('#nav .tab').forEach(function (t) { t.onclick = function () { $$('#nav .tab').forEach(function (x) { x.classList.remove('on'); }); t.classList.add('on'); t.getAttribute('data-vista') === 'nuevo' ? vistaNuevo() : vistaLista(); }; });
+  function loginClave() {
+    app.innerHTML = '<div class="card login"><h2>Clave maestra</h2><p class="muted small">Solo para emergencias. Lo normal es entrar con su correo.</p><div class="campo"><label>Clave</label><input type="password" id="clave" autofocus></div><button class="btn pri block" id="entrar">Entrar</button><p class="small" style="text-align:center;margin:14px 0 0"><a href="#" id="lgVolver">Entrar con mi correo</a></p></div>';
+    $('#lgVolver').onclick = function (e) { e.preventDefault(); login(); };
+    async function entrar() { KEY = $('#clave').value; SES = ''; try { LISTA = await call('admin.lista'); YO = { nombre: 'Clave maestra', rol: 'admin', correo: '' }; localStorage.setItem('ate_admin_key', KEY); localStorage.setItem('ate_yo', JSON.stringify(YO)); inicio(); } catch (e) { toast(e.message, 'mal'); } }
+    $('#entrar').onclick = entrar; $('#clave').onkeydown = function (e) { if (e.key === 'Enter') entrar(); };
+  }
+  $('#salir').onclick = function () {
+    if (SES) API.call('sesion.salir', { sesion: SES }).catch(function () {});
+    ['ate_admin_key', 'ate_sesion', 'ate_yo'].forEach(function (k) { localStorage.removeItem(k); }); sessionStorage.removeItem('ate_admin_key'); KEY = ''; SES = ''; YO = null; login();
+  };
+  $$('#nav .tab').forEach(function (t) { t.onclick = function () { $$('#nav .tab').forEach(function (x) { x.classList.remove('on'); }); t.classList.add('on'); var vv = t.getAttribute('data-vista'); vv === 'nuevo' ? vistaNuevo() : vv === 'accesos' ? vistaAccesos() : vistaLista(); }; });
 
-  async function inicio() { $('#nav').classList.remove('hidden'); $('#salir').classList.remove('hidden'); vistaLista(); }
+  async function inicio() {
+    $('#nav').classList.remove('hidden'); $('#salir').classList.remove('hidden');
+    $('#tabAccesos').classList.toggle('hidden', !(YO && YO.rol === 'admin'));
+    var yoEl = $('#yo'); if (yoEl) yoEl.textContent = YO ? YO.nombre : '';
+    $$('#nav .tab').forEach(function (x) { x.classList.toggle('on', x.getAttribute('data-vista') === 'lista'); }); vistaLista();
+  }
+
+  /* ---------------- Accesos: quién puede entrar al panel ---------------- */
+  async function vistaAccesos() {
+    app.innerHTML = '<div class="vacio">Cargando…</div>';
+    var lista; try { lista = await call('admin.usuarios'); } catch (e) { app.innerHTML = '<div class="card"><p>' + esc(e.message) + '</p></div>'; return; }
+    function pintarA() {
+      app.innerHTML = '<div class="card"><h2 style="margin-top:0">Accesos al panel</h2><p class="muted small">Cada persona entra con <b>su propio correo</b> y un código que le llega en ese momento. No hay clave que recordar. Si quita a alguien, sale del panel enseguida.</p>' +
+        lista.map(function (u) { return '<div class="doc-row"><div class="t"><b>' + esc(u.nombre) + '</b> <span class="pill ' + (u.rol === 'admin' ? 'ok' : 'gris') + '">' + (u.rol === 'admin' ? 'Administradora' : 'RRHH') + '</span><div class="small muted">' + esc(u.correo) + '</div></div>' + (YO && u.correo === YO.correo ? '<span class="small muted">Usted</span>' : '<button class="btn sm" data-quitar="' + esc(u.correo) + '">Quitar acceso</button>') + '</div>'; }).join('') +
+        '</div><div class="card"><h3>Dar acceso a otra persona</h3><div class="grid g3"><div class="campo"><label>Nombre</label><input id="acNom" placeholder="Ej.: Anabel"></div><div class="campo"><label>Correo</label><input id="acCorreo" type="email" placeholder="nombre@correo.com"></div><div class="campo"><label>Permiso</label><select id="acRol"><option value="rrhh">RRHH (trabaja candidatos)</option><option value="admin">Administradora (también maneja accesos)</option></select></div></div><button class="btn pri sm" id="acGuardar">Dar acceso</button></div>';
+      $('#acGuardar').onclick = async function () {
+        try { lista = await call('admin.usuarioGuardar', { usuario: { nombre: $('#acNom').value, correo: $('#acCorreo').value, rol: $('#acRol').value } }); pintarA(); toast('Acceso guardado. Ya puede entrar con su correo.', 'ok'); } catch (e) { toast(e.message, 'mal'); }
+      };
+      $$('[data-quitar]').forEach(function (b) { b.onclick = async function () {
+        var c = b.getAttribute('data-quitar'); if (!confirm('¿Quitar el acceso de ' + c + '? Saldrá del panel enseguida.')) return;
+        try { lista = await call('admin.usuarioQuitar', { correo: c }); pintarA(); toast('Acceso quitado', 'ok'); } catch (e) { toast(e.message, 'mal'); }
+      }; });
+    }
+    pintarA();
+  }
 
   /* ---------------- Lista ---------------- */
   async function recargar() { LISTA = await call('admin.lista'); }
@@ -211,7 +237,7 @@
 
   async function vistaLista(sinRecargar) {
     temaAdmin(null);
-    if (!sinRecargar) { app.innerHTML = '<div class="vacio">Cargando…</div>'; try { await recargar(); } catch (e) { if (/Clave/.test(e.message)) return login(); toast(e.message, 'mal'); } }
+    if (!sinRecargar) { app.innerHTML = '<div class="vacio">Cargando…</div>'; try { await recargar(); } catch (e) { if (/Clave|Sesión/.test(e.message)) return login(); toast(e.message, 'mal'); } }
     var ahora = new Date(), act = LISTA.filter(function (r) { return r.estado !== 'descartado' && r.estado !== 'enviado_cliente'; });
     var k = { act: act.length, comp: act.filter(function (r) { return r.etapa.clave === 'enlace' || r.etapa.clave === 'completando'; }).length,
       dep: act.filter(function (r) { return r.etapa.clave === 'depuracion'; }).length, listo: LISTA.filter(function (r) { return r.estado === 'listo'; }).length,
@@ -669,7 +695,5 @@
 
   /* ---------------- Arranque ---------------- */
   if (KEY) app.innerHTML = '<div class="vacio">Cargando…</div>';
-  var tokenReset = new URLSearchParams(location.search).get('reset');
-  if (tokenReset) claveNueva(tokenReset);
-  else if (KEY) call('admin.lista').then(function (l) { LISTA = l; inicio(); }, login); else login();
+  if (SES || KEY) call('admin.lista').then(function (l) { LISTA = l; inicio(); }, login); else login();
 })();
