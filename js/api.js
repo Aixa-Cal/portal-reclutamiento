@@ -31,6 +31,8 @@ var API = (function () {
 
   var A = {
     'cand.ver': async function (db, r) { return vistaCandidato(porToken(db, r.token)); },
+    'val.ver': async function (db, r) { return vistaValidacion(porToken(db, r.token), r.codigo); },
+    'val.guardar': async function (db, r) { var rec = porToken(db, r.token); aplicarValidacion(rec, r.codigo, r.formulario, r.resultado); guardar(db); return vistaValidacion(rec, r.codigo); },
     'cand.subir': async function (db, r) {
       var rec = porToken(db, r.token); exigirAbierto(rec);
       var base = (rec.docs[r.doc].estado === 'rechazado' || r.reemplazar) ? 0 : rec.docs[r.doc].archivos.length, metas = [];

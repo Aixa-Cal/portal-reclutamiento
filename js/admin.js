@@ -129,6 +129,30 @@
     LISTA.forEach(function (x) { if (x.ingreso && x.ingreso.sucursal && !vistos[x.ingreso.sucursal.toLowerCase()]) { vistos[x.ingreso.sucursal.toLowerCase()] = 1; out.push(x.ingreso); } });
     return out;
   }
+  /* Validación de referencias por Anabel */
+  var VALIDADORA = 'Anabel';
+  function telValidadora(cambiar) {
+    var t = ''; try { t = localStorage.getItem('ate_tel_validadora') || ''; } catch (e) {}
+    if (!t || cambiar) {
+      var n = prompt('Número de WhatsApp de ' + VALIDADORA + ' (ej.: 809-555-1234):', t); if (n == null) return '';
+      n = String(n).replace(/\D/g, ''); if (n.length < 10) { toast('Número no válido', 'mal'); return ''; }
+      t = n; try { localStorage.setItem('ate_tel_validadora', t); } catch (e) {}
+    }
+    return t;
+  }
+  function enlaceValidacion(rec, codigo) { return new URL('v.html?t=' + rec.token + '&c=' + codigo, location.href.split('?')[0].replace(/index\.html$/, '')).href; }
+  function msgValidacion(rec, url) {
+    var pe = !!datosRef(rec).primerEmpleo, c = CLIENTES[rec.cliente] || {}, tipo = pe ? 'referencias personales' : 'referencias laborales';
+    return 'Hola ' + VALIDADORA + '. Por favor, agradezco tu apoyo con validar estas ' + tipo + '.\n\n' +
+      '*Candidato:* ' + rec.nombre + '\n*Puesto:* ' + ((rec.vacante || {}).posicion || '') + ' – ' + (c.nombre || '') + '\n\n' +
+      '*Pasos:*\n' +
+      '1. Abre este enlace: ' + url + '\n' +
+      '2. Arriba verás a quién llamar. Toca *Llamar*.\n' +
+      '3. Mientras hablas, llena el formulario' + (pe ? ' (recuerda: un familiar no sirve como referencia)' : '') + '.\n' +
+      '4. Elige el resultado: *Positiva*, *Negativa* o *No localizable*.\n' +
+      '5. Toca *Guardar* cuando termines.\n\n' +
+      'Si no contesta, intenta más tarde. Si no logras localizarla, marca *No localizable* y guarda.\n\n¡Muchas gracias!';
+  }
   function msgCarta(rec) {
     var b = bancoDeTienda(rec.cliente, rec.tienda);
     return 'Hola *' + primer(rec.nombre) + '*,\n' +
@@ -428,33 +452,12 @@
       '<button class="btn pri sm" id="evGuardar">Guardar evaluación</button></div>';
 
     // Referencia
-    var rf = r.referencia, F = rf.formulario || {}, r0 = refs[0] || {};
-    function v(k, def) { return esc(F[k] != null ? F[k] : (def || '')); }
-    var primerE = !!datosRef(r).primerEmpleo;
-    function formPersonal() {
-      var rel = F.relacion || r0.relacion || '';
-      return '<p class="small muted" style="margin-top:10px">Referencia personal corta: llámela y llene esto. <b>No puede ser familiar</b> (sí: amigo, compañero de estudio, vecino, profesor). Se guarda como PDF y entra en el expediente.</p><div id="refForm"><input type="hidden" data-rf="tipo" value="personal">' +
-        '<div class="grid g3"><div class="campo"><label>Nombre de la referencia</label><input data-rf="suministrado" value="' + v('suministrado', rf.contacto || r0.nombre) + '"></div><div class="campo"><label>Teléfono</label><input data-rf="telefono" value="' + v('telefono', r0.telefono) + '"></div>' +
-        '<div class="campo"><label>¿Qué es del candidato?</label><input data-rf="relacion" list="relPers" value="' + esc(rel) + '"><datalist id="relPers">' + RELACIONES_PERS.map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist></div>' +
-        '<div class="campo"><label>¿Desde cuándo lo conoce?</label><input data-rf="conoceDesde" placeholder="Ej.: 5 años" value="' + v('conoceDesde') + '"></div><div class="campo"><label>Ocupación de la referencia</label><input data-rf="ocupacion" value="' + v('ocupacion', r0.ocupacion) + '"></div>' +
-        '<div class="campo"><label>¿Es familiar del candidato?</label><select data-rf="familiar"><option value="No"' + (F.familiar !== 'Sí' ? ' selected' : '') + '>No</option><option value="Sí"' + (F.familiar === 'Sí' ? ' selected' : '') + '>Sí (no sirve como referencia)</option></select></div></div>' +
-        '<div style="overflow:auto"><table class="small"><thead><tr><th>¿Cómo es el candidato?</th>' + NIVELES_PERS.map(function (n) { return '<th style="text-align:center">' + n + '</th>'; }).join('') + '</tr></thead><tbody>' +
-        ASPECTOS_PERS.map(function (asp, i) { var cal = (F.calif || {})[asp]; return '<tr><td>' + esc(asp) + '</td>' + NIVELES_PERS.map(function (n) { return '<td style="text-align:center;padding:6px"><input type="radio" style="width:auto" name="calp' + i + '" data-asp="' + esc(asp) + '" value="' + n + '"' + (cal === n ? ' checked' : '') + '></td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>' +
-        '<div class="grid g2" style="margin-top:10px"><div class="campo"><label>¿Lo recomendaría para trabajar?</label><div class="radios" style="padding-top:8px"><label><input type="radio" name="recontratar" value="Sí"' + (F.recontratar === 'Sí' ? ' checked' : '') + '> Sí</label><label><input type="radio" name="recontratar" value="No"' + (F.recontratar === 'No' ? ' checked' : '') + '> No</label></div></div>' +
-        '<div class="campo"><label>Fecha</label><input type="date" data-rf="fecha" value="' + v('fecha', rf.fecha || new Date().toISOString().slice(0, 10)) + '"></div></div>' +
-        '<div class="campo"><label>Comentarios</label><input data-rf="comentarios" value="' + v('comentarios', rf.comentarios) + '"></div>';
-    }
+    var RF = refFormHTML(r), rf = r.referencia, primerE = RF.primerE;
     h += '<div class="card"><h3>' + (primerE ? 'Referencia personal · primer empleo' : 'Referencia laboral') + '</h3>' + (primerE ? '<div class="aviso pend">Es su primer empleo: la referencia es <b>personal</b> (amigo, compañero de estudio, vecino…). No puede ser familiar.</div>' : '') + (refs.length ? refs.map(function (x) { return '<div class="doc-row"><div class="t"><b>' + esc(x.nombre) + '</b> <span class="muted small">' + esc((primerE ? [x.relacion, x.ocupacion] : [x.cargo, x.empresa]).filter(Boolean).join(' · ')) + '</span><div class="small">' + esc(x.telefono) + (x.fechaSalida ? ' · salió ' + esc(x.fechaSalida) : '') + (x.trabajaAun === 'si' ? ' · <b style="color:var(--mal)">todavía trabaja ahí</b>' : x.trabajaAun === 'no' ? ' · <span style="color:var(--ok)">ya no trabaja ahí</span>' : '') + '</div></div><a class="btn sm" href="tel:' + esc(x.telefono) + '">Llamar</a><a class="btn sm" target="_blank" href="https://wa.me/' + telWa(x.telefono) + '">WhatsApp</a></div>'; }).join('') : '<p class="muted small">El candidato todavía no envía el contacto. Puede llenar el formulario igual.</p>') +
-      (primerE ? formPersonal() : '<p class="small muted" style="margin-top:10px">Llene esto mientras habla con la referencia. Se guarda como PDF "Solicitud de referencias laborales" y entra en el expediente.</p><div id="refForm">' +
-      '<div class="grid g3"><div class="campo"><label>Empresa</label><input data-rf="empresa" value="' + v('empresa', r0.empresa) + '"></div><div class="campo"><label>Teléfono</label><input data-rf="telefono" value="' + v('telefono', r0.telefono) + '"></div><div class="campo"><label>Supervisor</label><input data-rf="supervisor" value="' + v('supervisor', r0.nombre) + '"></div>' +
-      '<div class="campo"><label>Posición que ocupó</label><input data-rf="posicion" value="' + v('posicion') + '"></div><div class="campo"><label>Desde – hasta</label><input data-rf="periodo" placeholder="01/2022 – 06/2025" value="' + v('periodo') + '"></div><div class="campo"><label>Último salario</label><input data-rf="salario" value="' + v('salario') + '"></div></div>' +
-      '<div style="overflow:auto"><table class="small"><thead><tr><th>Aspecto</th>' + NIVELES_REF.map(function (n) { return '<th style="text-align:center">' + n + '</th>'; }).join('') + '</tr></thead><tbody>' +
-      ASPECTOS_REF.map(function (asp, i) { var cal = (F.calif || {})[asp]; return '<tr><td>' + esc(asp) + '</td>' + NIVELES_REF.map(function (n) { return '<td style="text-align:center;padding:6px"><input type="radio" style="width:auto" name="cal' + i + '" data-asp="' + esc(asp) + '" value="' + n + '"' + (cal === n ? ' checked' : '') + '></td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>' +
-      '<div class="grid g2" style="margin-top:10px"><div class="campo"><label>Fortalezas</label><input data-rf="fortalezas" value="' + v('fortalezas') + '"></div><div class="campo"><label>Debilidades</label><input data-rf="debilidades" value="' + v('debilidades') + '"></div>' +
-      '<div class="campo"><label>Motivo de salida</label><input data-rf="motivo" value="' + v('motivo') + '"></div><div class="campo"><label>¿Lo volvería a contratar?</label><div class="radios" style="padding-top:8px"><label><input type="radio" name="recontratar" value="Sí"' + (F.recontratar === 'Sí' ? ' checked' : '') + '> Sí</label><label><input type="radio" name="recontratar" value="No"' + (F.recontratar === 'No' ? ' checked' : '') + '> No</label></div></div></div>' +
-      '<div class="campo"><label>Comentarios adicionales</label><input data-rf="comentarios" value="' + v('comentarios', rf.comentarios) + '"></div>' +
-      '<div class="grid g3"><div class="campo"><label>Datos suministrados por</label><input data-rf="suministrado" value="' + v('suministrado', rf.contacto || r0.nombre) + '"></div><div class="campo"><label>Su posición</label><input data-rf="suministradoPos" value="' + v('suministradoPos', r0.cargo) + '"></div><div class="campo"><label>Fecha</label><input type="date" data-rf="fecha" value="' + v('fecha', rf.fecha || new Date().toISOString().slice(0, 10)) + '"></div></div>') +
-      '<div class="grid g2"><div class="campo"><label>Resultado</label><select id="refRes"><option value="">Pendiente</option><option value="positiva"' + (rf.resultado === 'positiva' ? ' selected' : '') + '>Positiva</option><option value="negativa"' + (rf.resultado === 'negativa' ? ' selected' : '') + '>Negativa</option><option value="no_localizable"' + (rf.resultado === 'no_localizable' ? ' selected' : '') + '>No localizable</option></select></div><div class="campo"><label>Verificado por (RRHH)</label><input data-rf="verificadoPor" value="' + v('verificadoPor', 'Aixa Castillo') + '"></div></div></div>' +
+      RF.html +
+      (function () { var vv = rf.validacion || {}; return '<div class="val-ref"><button class="btn sm" id="refPedirVal">📲 Pedir validación a ' + esc(VALIDADORA) + '</button>' +
+        (vv.completadaEn ? ' <span class="pill ok">Validada por ' + esc(rf.verificadoPor || vv.por) + ' · ' + fechaHora(vv.completadaEn) + '</span>' : vv.solicitadaEn ? ' <span class="pill pend">Enviada a ' + esc(vv.por) + ' · ' + fechaHora(vv.solicitadaEn) + ' · pendiente</span>' : '') +
+        (vv.codigo ? ' <button class="btn sm" id="refCpVal">Copiar mensaje</button>' : '') + ' <a href="#" class="small" id="refTelVal">Cambiar número de ' + esc(VALIDADORA) + '</a></div>'; })() +
       '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri sm" id="refGuardar">Guardar referencia</button><button class="btn sm" id="refPdf">⬇ PDF de la referencia</button>' + (rf.verificada ? '<span class="pill ok">Verificada ' + esc(rf.fecha) + '</span>' : '') + '</div></div>';
 
     // Familiares
@@ -568,6 +571,14 @@
       var rc = $('#refForm input[name=recontratar]:checked'); F.recontratar = rc ? rc.value : '';
       return F;
     }
+    $('#refPedirVal').onclick = function () {
+      var tel = telValidadora(false); if (!tel) return;
+      var vv = r.referencia.validacion || {}, codigo = vv.codigo || (Math.random().toString(36).slice(2, 8) + Math.random().toString(36).slice(2, 8));
+      window.open(wa({ telefono: tel }, msgValidacion(r, enlaceValidacion(r, codigo))), '_blank');
+      cambiar([['referencia.validacion', { codigo: codigo, por: VALIDADORA, solicitadaEn: ahoraISO(), completadaEn: vv.completadaEn || '' }]], 'Mensaje listo para ' + VALIDADORA);
+    };
+    var cpv = $('#refCpVal'); if (cpv) cpv.onclick = function () { copiar(msgValidacion(r, enlaceValidacion(r, r.referencia.validacion.codigo))); };
+    $('#refTelVal').onclick = function (e) { e.preventDefault(); if (telValidadora(true)) toast('Número guardado', 'ok'); };
     $('#refGuardar').onclick = function () {
       var res = $('#refRes').value; if (!res) return toast('Seleccione el resultado', 'mal');
       var F = leerRef();

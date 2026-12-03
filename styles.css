@@ -164,3 +164,4 @@ legend{font-weight:700;font-size:.85rem;color:var(--azul);padding:0 6px}
 .pill.mal{background:#FDECEC;color:#B42318}
 .mas-msg summary{cursor:pointer;font-size:.85rem;color:var(--azul);margin-top:10px}
 .sig-msg{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px;padding:10px 12px;border-radius:10px;background:var(--azul-s)}
+.val-ref{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 12px;padding:10px;border:1px dashed var(--borde,#cfd8e6);border-radius:10px}

@@ -514,7 +514,33 @@ var NIVELES_PERS = ['Excelente', 'Bueno', 'Regular', 'Malo'];
 var RELACIONES_PERS = ['Amigo/a', 'Compañero/a de estudio', 'Vecino/a', 'Profesor/a', 'Otro (no familiar)'];
 
 /* Cambios del administrador: rutas permitidas */
-var RUTAS_ADMIN = /^(mensajes\.(invitacion|recordatorio|lab|ingreso|carta|reanudar)|ingreso\.(fecha|hora|sucursal|direccion)|listoIngreso|pausa|tienda|turno|lider|liderTelefono|vacante\.(propina|propinaDespues)|nombre|cedula|cedulaVence|plazoExtraDias|tareas\.(ars|banco|tss|nomina|ponche|uniforme|cartaNomina)|psico\.(enviada|completada)|telefono|correo|sexo|notas|estado|vacante\.(posicion|salario|contratoMeses)|lab\.(referimiento|referimientoEn|asistio|fechaAsistencia|resultado|notas)|evaluacion\.(url|nombre|instrucciones|resultado|nota|abiertaEn|completadaEn)|referencia\.(verificada|resultado|fecha|contacto|comentarios|verificadoPor|formulario)|familiares\.(verificado|conflicto|notas)|enviadoEn)$/;
+var RUTAS_ADMIN = /^(mensajes\.(invitacion|recordatorio|lab|ingreso|carta|reanudar)|ingreso\.(fecha|hora|sucursal|direccion)|listoIngreso|pausa|tienda|turno|lider|liderTelefono|vacante\.(propina|propinaDespues)|nombre|cedula|cedulaVence|plazoExtraDias|tareas\.(ars|banco|tss|nomina|ponche|uniforme|cartaNomina)|psico\.(enviada|completada)|telefono|correo|sexo|notas|estado|vacante\.(posicion|salario|contratoMeses)|lab\.(referimiento|referimientoEn|asistio|fechaAsistencia|resultado|notas)|evaluacion\.(url|nombre|instrucciones|resultado|nota|abiertaEn|completadaEn)|referencia\.(verificada|resultado|fecha|contacto|comentarios|verificadoPor|formulario|validacion)|familiares\.(verificado|conflicto|notas)|enviadoEn)$/;
+/* ---------- Validación de referencias por otra persona (enlace con código) ---------- */
+function exigirValidacion(rec, codigo) {
+  var vv = (rec.referencia || {}).validacion || {};
+  if (!vv.codigo || vv.codigo !== String(codigo || '')) throw new Error('Este enlace de validación no es válido. Pida uno nuevo a RRHH.');
+  return vv;
+}
+function vistaValidacion(rec, codigo) {
+  var vv = exigirValidacion(rec, codigo), c = CLIENTES[rec.cliente] || {}, rf = rec.referencia || {};
+  var sol = (rec.docs.solicitud && rec.docs.solicitud.datos) || {}, f = sol.formulario || sol;
+  return {
+    nombre: rec.nombre, clienteNombre: c.nombre || '', posicion: (rec.vacante || {}).posicion || '',
+    referencia: { formulario: rf.formulario || null, resultado: rf.resultado || '', fecha: rf.fecha || '', contacto: rf.contacto || '', comentarios: rf.comentarios || '', verificadoPor: rf.verificadoPor || '', verificada: !!rf.verificada },
+    docs: { referencia: { datos: (rec.docs.referencia && rec.docs.referencia.datos) || {} }, solicitud: { datos: { formulario: { primerEmpleo: !!(f && f.primerEmpleo), refPersonales: (f && f.refPersonales) || [] } } } },
+    validacion: { por: vv.por || '', solicitadaEn: vv.solicitadaEn || '', completadaEn: vv.completadaEn || '' }
+  };
+}
+function aplicarValidacion(rec, codigo, F, resultado) {
+  var vv = exigirValidacion(rec, codigo);
+  if (['positiva', 'negativa', 'no_localizable'].indexOf(resultado) < 0) throw new Error('Elija el resultado de la referencia.');
+  F = F || {};
+  if (F.tipo === 'personal' && F.familiar === 'Sí' && resultado === 'positiva') throw new Error('Un familiar no puede ser referencia.');
+  var rf = rec.referencia;
+  rf.formulario = F; rf.resultado = resultado; rf.contacto = F.suministrado || ''; rf.fecha = F.fecha || ''; rf.comentarios = F.comentarios || '';
+  rf.verificadoPor = F.verificadoPor || vv.por || ''; rf.verificada = true; vv.completadaEn = ahoraISO();
+  registrar(rec, 'Referencia validada por ' + (rf.verificadoPor || 'validador') + ': ' + resultado);
+}
 function adminCambiar(rec, ruta, valor) {
   if (!RUTAS_ADMIN.test(ruta)) throw new Error('Campo no editable: ' + ruta);
   var p = ruta.split('.'), o = rec;

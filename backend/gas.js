@@ -58,6 +58,16 @@ var ACCIONES_ = {
   },
   'cand.evaluacion': function (r) { var rec = porToken_(r.token); aplicarEvaluacion(rec, r.accion); guardar_(rec); return vistaCandidato(rec); },
   'cand.datos': function (r) { var rec = porToken_(r.token); aplicarDatos(rec, r.doc, r.datos || {}); guardar_(rec); return vistaCandidato(rec); },
+  'val.ver': function (r) { return vistaValidacion(porToken_(r.token), r.codigo); },
+  'val.guardar': function (r) {
+    var rec = porToken_(r.token); aplicarValidacion(rec, r.codigo, r.formulario, r.resultado); guardar_(rec);
+    try {
+      MailApp.sendEmail(CORREO_AVISOS || Session.getEffectiveUser().getEmail(),
+        'Referencia validada – ' + rec.nombre + ' (' + CLIENTES[rec.cliente].nombre + ')',
+        rec.referencia.verificadoPor + ' validó la referencia de ' + rec.nombre + '.\nResultado: ' + rec.referencia.resultado + '\n\nRevísela en el panel: ' + URL_PANEL);
+    } catch (x) {}
+    return vistaValidacion(rec, r.codigo);
+  },
   'cand.enviar': function (r) {
     var rec = porToken_(r.token); enviarExpediente(rec); guardar_(rec);
     try {
