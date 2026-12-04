@@ -131,7 +131,7 @@
     return out;
   }
   /* Validación de referencias por Anabel */
-  var VALIDADORA = 'Anabel';
+  var VALIDADORA = 'Anabelle';
   function telValidadora(cambiar) {
     var t = ''; try { t = localStorage.getItem('ate_tel_validadora') || ''; } catch (e) {}
     if (!t || cambiar) {
