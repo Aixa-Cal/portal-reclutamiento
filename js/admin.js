@@ -287,7 +287,8 @@
       '<div class="campo"><label>1. Cédula del candidato (foto o PDF, opcional)</label><input type="file" id="n_cedfile" accept="image/*,application/pdf" multiple><div class="tiny muted" style="margin-top:4px">Súbala primero: se ve al lado para copiar los datos, y el candidato ya no tiene que subirla.</div></div>' +
       '<div class="campo"><label>2. Referimiento del laboratorio (opcional)</label><input type="file" id="n_reffile" accept="application/pdf,image/*"><div class="tiny muted" style="margin-top:4px">Si ya lo generó, súbalo aquí: el candidato lo descarga desde su enlace para llevarlo al laboratorio.</div></div>' +
       '<div class="grid g2"><div class="campo"><label>Empresa</label><select id="n_cliente">' + ops + '</select></div><div class="campo"><label>Posición</label><input id="n_posicion" list="n_puestos"><datalist id="n_puestos"></datalist></div></div>' +
-      '<div class="grid g3 hidden" id="lbCampos"><div class="campo"><label>Tienda *</label><select id="n_tienda"></select></div><div class="campo"><label>Propina mensual (RD$)</label><input id="n_propina"></div><div class="campo"><label>Propina después de 3 meses</label><input id="n_propina2"></div><div class="campo"><label>Turno *</label><input id="n_turno" list="n_turnos" placeholder="Elija o escriba"><datalist id="n_turnos"></datalist></div><div class="campo"><label>Líder del colaborador</label><input id="n_lider" placeholder="Nombre del líder"></div><div class="campo"><label>Teléfono del líder (opcional)</label><input id="n_lidertel" type="tel"></div></div>' +
+      '<div class="grid g3 hidden" id="lbCampos"><div class="campo"><label>Tienda *</label><select id="n_tienda"></select></div><div class="campo" id="cProp1"><label>Propina mensual (RD$)</label><input id="n_propina"></div><div class="campo" id="cProp2"><label>Propina después de 3 meses</label><input id="n_propina2"></div><div class="campo"><label>Turno *</label><input id="n_turno" list="n_turnos" placeholder="Elija o escriba"><datalist id="n_turnos"></datalist></div><div class="campo"><label>Líder del colaborador</label><input id="n_lider" placeholder="Nombre del líder"></div><div class="campo"><label>Teléfono del líder (opcional)</label><input id="n_lidertel" type="tel"></div></div>' +
+      '<div class="aviso hidden" id="n_comnota" style="margin:4px 0 12px"></div>' +
       '<div class="grid g2"><div class="campo"><label>Nombre completo *</label><input id="n_nombre"></div><div class="campo"><label>Cédula</label><input id="n_cedula" placeholder="000-0000000-0"></div>' +
       '<div class="campo"><label>Teléfono / WhatsApp *</label><input id="n_telefono" placeholder="809-000-0000"></div><div class="campo"><label>Correo</label><input id="n_correo" type="email"></div></div>' +
       '<div class="grid g3"><div class="campo"><label>Salario mensual (RD$)</label><input id="n_salario"></div><div class="campo" id="cContrato"><label>Contrato (meses)</label><input id="n_contrato" type="number" min="1"></div>' +
@@ -307,7 +308,10 @@
     }
     function puesto() {
       var c = CLIENTES[$('#n_cliente').value], p = (c.puestos || []).filter(function (x) { return x.nombre === $('#n_posicion').value; })[0];
-      if (!p) return; $('#n_salario').value = p.salario || ''; $('#n_propina').value = p.propina || ''; $('#n_propina2').value = p.propinaDespues || '';
+      var sinProp = !!(p && p.sinPropina), com = textoComision(c.id, $('#n_posicion').value);
+      $('#cProp1').classList.toggle('hidden', sinProp); $('#cProp2').classList.toggle('hidden', sinProp);
+      $('#n_comnota').innerHTML = com ? '<b>Comisión:</b> ' + esc(com) : ''; $('#n_comnota').classList.toggle('hidden', !com);
+      if (!p) return; $('#n_salario').value = p.salario || ''; $('#n_propina').value = sinProp ? '' : (p.propina || ''); $('#n_propina2').value = sinProp ? '' : (p.propinaDespues || '');
     }
     $('#n_cliente').onchange = prellenar; $('#n_posicion').onchange = puesto; prellenar();
     $('#n_cedula').onblur = function () { this.value = formatoCedula(this.value); };

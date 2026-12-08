@@ -7,7 +7,7 @@ function modulosLaBarra(V) {
   var t = V.tienda || 'su tienda', banco = V.banco, vac = V.vacante || {}, sal = dinero(vac.salario || '17,701.25');
   var nq = netoQuincenal(vac.salario), pu = puestoDe(V.cliente || 'labarra', vac.posicion) || {};
   var entreno = textoEntrenamiento(V.cliente || 'labarra', vac.posicion) || 'Su líder le asigna su día libre semanal.';
-  var sandw = /sandwich/i.test(vac.posicion || ''), food = t === 'Food Shop Miraflores';
+  var sandw = /sandwich/i.test(vac.posicion || ''), food = t === 'Food Shop Miraflores', com = textoComision(V.cliente || 'labarra', vac.posicion);
   var quincena = nq ? formatoRD(nq.neto) : '';
   var mods = [
     { id: 'bienvenida', icono: '👋', titulo: '¡Bienvenido/a al equipo!', sub: 'Lo primero que debe saber',
@@ -74,10 +74,10 @@ function modulosLaBarra(V) {
       no: ['Cambiar ingredientes o porciones por su cuenta', 'Adivinar cuando no recuerda una receta'],
       ejemplo: { t: 'Le piden un Jamón y Queso, queso cheddar, sin vegetales.', bien: 'Lee la orden dos veces, arma el sándwich como manda la receta y revisa antes de entregar.', mal: 'Hacerlo "como siempre" con queso danés y vegetales. El cliente lo devuelve y se pierde tiempo y comida.' } });
   mods.push(
-    { id: 'pago', icono: '💵', titulo: food ? 'Su salario y su incentivo' : 'Su salario y sus propinas', sub: 'Cuándo y cuánto cobra',
+    { id: 'pago', icono: '💵', titulo: food ? 'Su salario y su incentivo' : com ? 'Su salario y su comisión' : 'Su salario y sus propinas', sub: 'Cuándo y cuánto cobra',
       clave: 'Cobra dos veces al mes: los días 15 y 30.' + (quincena ? ' Cada quincena recibe aproximadamente ' + quincena + '.' : ''),
-      p: ['Salario base mensual: ' + sal + '. A eso se le descuentan los aportes de ley (AFP y SFS).',
-        food ? 'Incentivo por desempeño: hasta RD$5,000 al mes, según su evaluación.' :
+      p: [(com ? 'Salario mínimo garantizado: ' : 'Salario base mensual: ') + sal + '. A eso se le descuentan los aportes de ley (AFP y SFS).',
+        com ? 'Comisión: ' + com : food ? 'Incentivo por desempeño: hasta RD$5,000 al mes, según su evaluación.' :
           (vac.propina ? 'Propina asignada: ' + dinero(vac.propina) + ' al mes, se paga el día 5.' + (vac.propinaDespues && vac.propinaDespues !== vac.propina ? ' Después de 3 meses: ' + dinero(vac.propinaDespues) + '.' : '') : 'Administración le explicará las propinas de su puesto.'),
         'Si tiene dudas de un pago, escriba a Administración con su nombre, tienda y la quincena.'] },
     { id: 'comunicacion', icono: '📱', titulo: '¿A quién le pregunto?', sub: 'Así no se pierde',

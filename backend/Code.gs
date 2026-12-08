@@ -285,7 +285,8 @@ var CLIENTES = {
     puestos: [
       { nombre: 'Colaborador de línea', salario: '17,701.25', propina: '5,000', propinaDespues: '5,000' },
       { nombre: 'Sandwichero/a', salario: '17,701.25', propina: '5,000', propinaDespues: '7,500', entrenamientoCompleto: '3 meses' },
-      { nombre: 'Líder de turno', salario: '17,701.25', propina: '', propinaDespues: '' }
+      { nombre: 'Líder de turno', salario: '17,701.25', propina: '', propinaDespues: '' },
+      { nombre: 'Lavador', salario: '16,993.20', propina: '', propinaDespues: '', sinPropina: true, comision: 25 }
     ],
     vacante: { posicion: 'Colaborador de línea', salario: '17,701.25', contratoMeses: 0 },
     protocoloUrl: ''
@@ -305,6 +306,14 @@ function textoEntrenamiento(clienteId, posicion) {
   return p.entrenamientoCompleto ?
     'Su entrenamiento completo toma ' + p.entrenamientoCompleto + '. A los primeros ' + c.diaLibreTrasDias + ' días, su líder le asigna su día libre semanal.' :
     'Su entrenamiento dura ' + c.diaLibreTrasDias + ' días. Al completarlo, su líder le asigna su día libre semanal.';
+}
+/* Puestos con comisión (Car Wash: lavador). Explica la comisión y el salario mínimo garantizado. */
+function textoComision(clienteId, posicion) {
+  var p = puestoDe(clienteId, posicion) || {};
+  if (!p.comision) return '';
+  return 'Gana el ' + p.comision + '% de cada factura de lavado, calculado antes del ITBIS. ' +
+    'Si en el mes sus comisiones no llegan al salario mínimo (RD$' + p.salario + '), la empresa le completa hasta ese mínimo. ' +
+    'Si sus comisiones pasan el mínimo, cobra el total de lo que generó.';
 }
 /* Empresa a nombre de la cual se genera el referimiento del laboratorio (solo RRHH) */
 function cuentaLab(clienteId) { var c = CLIENTES[clienteId] || {}; return c.labCuenta || EMPRESA.razon; }
