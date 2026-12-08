@@ -3,7 +3,7 @@
 function dinero(v) { return 'RD$' + String(v || '').replace(/^RD\$/, ''); }
 
 /* Cada tema: icono, título, "en pocas palabras" (clave), puntos cortos (p), Así sí / Así no, y un ejemplo de la vida real. */
-function modulosLaBarra(V) {
+function modulosTienda(V) {
   var t = V.tienda || 'su tienda', banco = V.banco, vac = V.vacante || {}, sal = dinero(vac.salario || '17,701.25');
   var nq = netoQuincenal(vac.salario), pu = puestoDe(V.cliente || 'labarra', vac.posicion) || {};
   var entreno = textoEntrenamiento(V.cliente || 'labarra', vac.posicion) || 'Su líder le asigna su día libre semanal.';
@@ -86,7 +86,7 @@ function modulosLaBarra(V) {
     { id: 'banco', icono: '🏦', titulo: 'Su cuenta de banco', sub: 'Para recibir su pago',
       clave: 'En ' + t + ' la nómina se paga por ' + banco + '.',
       p: ['Si no tiene cuenta en ' + banco + ', márquelo en el paso del banco. Le enviaremos la carta por este portal.', 'Cuando abra la cuenta, suba la constancia en ese mismo paso.', 'Nunca comparta su PIN, contraseñas ni códigos con nadie.'] },
-    { id: 'avances', icono: '📝', titulo: 'Avances de propina o salario', sub: 'Solo con formulario',
+    { id: 'avances', icono: '📝', titulo: esCarWash(V) ? 'Avances de salario' : 'Avances de propina o salario', sub: 'Solo con formulario',
       clave: 'Puede pedir un avance cuando tenga 6 meses o más en la empresa. La empresa no hace préstamos.',
       p: ['1. Pida el formulario a su líder.', '2. Llénelo y entrégueselo.', '3. Su líder lo envía a Administración y se tramita.'],
       ejemplo: { t: 'Tiene 4 meses trabajando y necesita un avance.', bien: 'Espera a cumplir 6 meses y lo pide con el formulario.', mal: 'Pedírselo de palabra a un compañero o a su líder.' } },
@@ -96,6 +96,67 @@ function modulosLaBarra(V) {
       ejemplo: { t: 'Tiene una cita médica el jueves.', bien: 'Lo pide a su líder desde el lunes.', mal: 'Avisar el mismo jueves por la mañana.' } }
   );
   return mods;
+}
+
+/* ¿El candidato es del Car Wash (lavador)? Su inducción es otra: no maneja comida ni el menú. */
+function esCarWash(V) { var vac = (V && V.vacante) || {}; return /lavador/i.test(vac.posicion || '') || (V && V.tienda) === 'Car Wash Miraflores'; }
+
+/* Inducción que le toca: tienda (La Barra / Food Shop) o Car Wash */
+function modulosLaBarra(V) {
+  var base = modulosTienda(V);
+  if (!esCarWash(V)) return base;
+  var comunes = base.filter(function (m) { return ['pago', 'comunicacion', 'banco', 'avances', 'permisos'].indexOf(m.id) >= 0; });
+  return modulosCarWash(V).concat(comunes);
+}
+
+function modulosCarWash(V) {
+  var vac = V.vacante || {}, t = V.tienda || 'el Car Wash';
+  var entreno = textoEntrenamiento(V.cliente || 'labarra', vac.posicion) || 'Su líder le asigna su día libre semanal.';
+  return [
+    { id: 'bienvenida', icono: '👋', titulo: '¡Bienvenido al Car Wash!', sub: 'Lo primero que debe saber',
+      clave: 'En nuestro Car Wash cuidamos el carro de cada cliente como si fuera nuestro.',
+      p: ['Su puesto: ' + (vac.posicion || 'Lavador') + ' en ' + t + (V.turno ? ', turno ' + String(V.turno).replace(/\.$/, '') : '') + '.',
+        (V.lider ? 'Su líder: ' + V.lider + (V.liderTelefono ? ' (' + V.liderTelefono + ')' : '') + '. Esa persona le enseña y le acompaña.' : 'Su líder le enseña y le acompaña en todo.'),
+        entreno],
+      ejemplo: { t: 'Su primer día de trabajo.', bien: 'Llega 10 minutos antes, con su uniforme completo, se presenta con su líder y pregunta lo que no sabe.', mal: 'Lavar "a su manera" sin preguntar. Preguntar no es malo; dañar un carro por no preguntar, sí.' } },
+
+    { id: 'integridad', icono: '🤝', titulo: 'Integridad: lo más importante', sub: 'Sin esto, no hay relación laboral',
+      clave: 'No se toma nada del carro ni de la empresa, y al cliente no se le miente. Si no puede cumplir con esto, este trabajo no es para usted.',
+      si: ['Todo lo que hay dentro del carro es del cliente y se queda en su lugar', 'Decir la verdad, aunque se haya equivocado', 'Reportar a su líder cualquier daño, faltante o problema', 'La propina que el cliente le da por su buen servicio es suya'],
+      no: ['Tomar dinero, objetos o cualquier cosa del carro', 'Tomar productos o equipos de la empresa', 'Esconder un rayón o un daño', 'Pedirle propina al cliente'],
+      ejemplos: [
+        { t: 'Está aspirando y encuentra RD$200 debajo del asiento.', bien: 'Se los entrega al cliente al devolverle el carro, o se los da a su líder para que se los entregue.', mal: 'Quedarse con el dinero. Eso es robar, aunque sea poco.' },
+        { t: 'Sin querer, le hizo un rayón al carro.', bien: 'Le avisa a su líder en ese momento y se le dice la verdad al cliente.', mal: 'Esconderlo y entregar el carro como si nada. El cliente lo va a ver y perdemos su confianza.' }] },
+
+    { id: 'presentacion', icono: '👕', titulo: 'Su uniforme', sub: 'Lo primero que ve el cliente',
+      clave: 'Venga SIEMPRE con su uniforme completo: t-shirt de la empresa, gorra de la empresa, pantalón negro y sus botas.',
+      si: ['T-shirt de la empresa, limpio', 'Gorra de la empresa', 'Pantalón negro', 'Botas', 'Bañado y presentable'],
+      no: ['Chancletas o tenis: NUNCA', 'Venir sin el t-shirt o la gorra de la empresa', 'Uniforme sucio de días anteriores'],
+      ejemplo: { t: 'Su t-shirt quedó sucio ayer.', bien: 'Lo lava la noche antes. Si no puede, le avisa a su líder antes de llegar.', mal: 'Venir con otra ropa "porque es para mojarse". El cliente ve al lavador antes de ver el carro.' } },
+
+    { id: 'normas', icono: '⏰', titulo: 'Puntualidad y normas', sub: 'Lo que se espera cada día',
+      clave: 'Llegue a tiempo y avise ANTES a su líder si pasa algo.',
+      si: ['Llegar a la hora de su turno', 'Tratar con respeto a los clientes y a sus compañeros', 'Avisar a su líder si falta algún producto o si un equipo está dañado'],
+      no: ['Usar el celular mientras lava o atiende al cliente', 'Cambiar turnos o días libres sin permiso', 'Irse de su puesto sin avisar'],
+      ejemplo: { t: 'Va a llegar tarde por el tráfico.', bien: 'Le escribe a su líder ANTES de su hora de entrada.', mal: 'Llegar tarde y explicar después.' } },
+
+    { id: 'recibir', icono: '🚗', titulo: 'Cómo recibimos y entregamos el carro', sub: 'Siempre en este orden',
+      clave: 'Saludar → revisar el carro con el cliente → confirmar el servicio → lavar → revisar → entregar.',
+      p: ['1. Salude al cliente con amabilidad.', '2. Revise el carro por fuera con el cliente: golpes, rayones o algo roto. Si ve algo, díganlo en ese momento.', '3. Confirme qué servicio quiere el cliente.', '4. Asegúrese de que el servicio quede facturado. Su comisión sale de lo facturado.', '5. Lave con cuidado.', '6. Antes de entregar, revise que todo quedó limpio y que nada falta en el carro.', '7. Entregue y despida al cliente.'],
+      ejemplo: { t: 'Al recibir un carro, ve un rayón en la puerta.', bien: 'Se lo enseña al cliente antes de lavar: "Le comento que tiene este rayón aquí".', mal: 'No decir nada. Después el cliente puede pensar que lo hicimos nosotros.' } },
+
+    { id: 'productos', icono: '🧴', titulo: 'Los productos y el equipo', sub: 'Se usan bien y se cuidan',
+      clave: 'Use cada producto en la cantidad que le indica su líder. Los productos se cuentan cada semana.',
+      si: ['Usar el shampoo, el desengrasante y el amorol como le enseñe su líder', 'Usar la cantidad justa: ni más ni menos', 'Proteger sus manos y sus ojos con los productos fuertes', 'Cuidar las mangueras, la aspiradora y el resto del equipo'],
+      no: ['Mezclar productos por su cuenta', 'Botar o regalar producto', 'Usar un trapo o una esponja que se cayó al piso sin enjuagarla: raya la pintura'],
+      ejemplo: { t: 'Se está acabando el desengrasante.', bien: 'Le avisa a su líder antes de que se acabe.', mal: 'Echarle agua para que rinda. El carro no queda bien y se pierde el producto.' } },
+
+    { id: 'limpieza', icono: '🧽', titulo: 'Área limpia y ordenada', sub: 'Todos colaboramos',
+      clave: 'Al terminar cada carro, el área queda lista para el próximo.',
+      si: ['Recoger trapos, cubos y mangueras', 'Botar la basura que sale de los carros', 'Dejar el área sin charcos de jabón donde alguien pueda resbalar'],
+      no: ['Decir "eso no me toca a mí"', 'Dejar los equipos tirados en el piso'],
+      ejemplo: { t: 'Terminó un carro y el área quedó llena de basura de la aspiradora.', bien: 'La recoge antes de recibir el próximo carro.', mal: 'Dejarla para el final del día. El próximo cliente ve un lugar sucio.' } }
+  ];
 }
 
 /* Texto completo de un tema, para el botón Escuchar */
@@ -141,3 +202,22 @@ var COMPROMISO_LB = [
   'Vendré siempre bien presentado/a, con el uniforme limpio y sin chancletas.',
   'Cuidaré la higiene de los alimentos, de la tienda y de los baños.'
 ];
+
+/* Car Wash: preguntas y compromiso propios (no hay menú ni manejo de comida) */
+var QUIZ_CW = [
+  { id: 'cw_propina', q: 'El cliente le da una propina por su buen servicio. ¿De quién es?', o: ['Es suya: le da las gracias', 'Se la tiene que dar a su líder', 'Va para la caja'], c: 0, e: 'La propina que el cliente le da por su buen servicio o en agradecimiento es suya.' },
+  { id: 'cw_objeto', q: 'Encuentra dinero dentro del carro de un cliente. ¿Qué hace?', o: ['Me lo quedo, nadie lo va a notar', 'Se lo entrego al cliente o a mi líder', 'Lo dejo en el piso'], c: 1, e: 'Todo lo que hay en el carro es del cliente. Se le devuelve siempre.' },
+  { id: 'cw_rayon', q: 'Sin querer le hizo un rayón a un carro. ¿Qué hace?', o: ['Lo escondo', 'Le aviso a mi líder y se le dice la verdad al cliente', 'Le echo cera para que no se vea'], c: 1, e: 'Al cliente no se le miente. Avise a su líder en ese momento.' },
+  { id: 'cw_uniforme', q: '¿Cuál es su uniforme?', o: ['Cualquier ropa, porque me voy a mojar', 'T-shirt y gorra de la empresa, pantalón negro y botas', 'T-shirt de la empresa y chancletas'], c: 1, e: 'Uniforme completo: t-shirt y gorra de la empresa, pantalón negro y botas.' },
+  { id: 'cw_comision', q: '¿Cómo se calcula lo que gana?', o: ['El 25% de cada factura de lavado, antes del ITBIS. Si no llega al mínimo, la empresa le completa', 'Un monto fijo, lave o no lave', 'Solo con propinas'], c: 0, e: 'Gana el 25% de cada factura antes del ITBIS. Si no llega al salario mínimo, la empresa le completa hasta el mínimo; si lo pasa, cobra todo lo que generó.' },
+  { id: 'cw_factura', q: '¿Por qué cada lavado tiene que quedar facturado?', o: ['No importa', 'Porque su comisión se calcula con lo facturado', 'Solo para el cliente'], c: 1, e: 'Su comisión sale de las facturas. Un lavado sin factura no cuenta para su comisión.' },
+  { id: 'cw_revisar', q: '¿Qué hace antes de lavar un carro?', o: ['Empiezo a lavar rápido', 'Lo reviso con el cliente para ver golpes o rayones', 'Le pido la llave y me voy'], c: 1, e: 'Se revisa el carro con el cliente antes de lavar. Así todos saben cómo llegó.' }
+];
+var COMPROMISO_CW = [
+  'No tomaré dinero, objetos ni nada de los carros de los clientes, ni productos de la empresa.',
+  'No le mentiré al cliente. Si me equivoco o daño algo, diré la verdad y avisaré a mi líder.',
+  'Revisaré cada carro antes de lavarlo y antes de entregarlo.',
+  'Vendré siempre con mi uniforme completo: t-shirt y gorra de la empresa, pantalón negro y botas.',
+  'Usaré los productos y el equipo como me indique mi líder y los cuidaré.'
+];
+function compromisoDe(V) { return esCarWash(V) ? COMPROMISO_CW : COMPROMISO_LB; }

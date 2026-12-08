@@ -168,7 +168,7 @@
     h += '</div>';
     if (IN.compromiso) h += di.compromiso ? '<div class="aviso ok" style="margin-top:10px">🤝 Compromiso de integridad firmado el ' + esc(fechaCorta(di.compromiso.firmadoEn)) + '. ¡Gracias!</div>' :
       '<div class="card flat" style="padding:14px 16px;margin-top:10px;border:2px solid var(--azul)"><b>🤝 Mi compromiso de integridad</b><p class="small muted">Para terminar la inducción, léalo, marque la casilla y firme con su dedo.</p><ul class="small">' +
-      COMPROMISO_LB.map(function (x) { return '<li style="margin:4px 0">' + esc(x) + '</li>'; }).join('') + '</ul>' +
+      compromisoDe(V).map(function (x) { return '<li style="margin:4px 0">' + esc(x) + '</li>'; }).join('') + '</ul>' +
       '<form data-form="compromiso"><label class="check"><input type="checkbox" name="acepto"> Me comprometo con la integridad de ' + esc(emp().nombre) + '. Entiendo que si no cumplo, no puede haber una relación laboral.</label><div style="height:10px"></div><div class="firma-box"></div></form>' +
       '<button class="btn pri block" data-firmarcompromiso style="margin-top:8px">Firmar mi compromiso</button></div>';
     if (cl.protocoloUrl) h += '<div class="card flat" style="padding:14px 16px;margin-top:10px"><b>Protocolo de servicio</b><p class="small"><a href="' + esc(cl.protocoloUrl) + '" target="_blank" rel="noopener">Abrir el protocolo ↗</a></p>' +
@@ -401,7 +401,7 @@
     var bfc = $('[data-firmarcompromiso]', paso); if (bfc) bfc.onclick = async function () {
       if (!$('[name=acepto]', fc).checked) return toast('Marque la casilla de compromiso', 'mal');
       if (padC.vacia()) return toast('Falta su firma', 'mal');
-      bfc.disabled = true; var meta = metaFirma({ nombre: V.nombre, compromiso: COMPROMISO_LB });
+      bfc.disabled = true; var meta = metaFirma({ nombre: V.nombre, compromiso: compromisoDe(V) });
       try {
         var bytes = await pdfCompromiso(V, cli(), padC.png(), meta);
         V = await API.call('cand.subir', { token: token, doc: 'induccion', reemplazar: true, archivos: [{ nombre: 'Compromiso de integridad - firmado.pdf', mime: 'application/pdf', b64: bytesAB64(bytes) }],

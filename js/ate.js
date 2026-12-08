@@ -58,6 +58,7 @@ var QUIZ_ATE = [
 
 /* Qué inducción le toca a cada candidato */
 function induccionDe(V, semilla) {
+  if (V.cliente === 'labarra' && esCarWash(V)) return { mods: modulosLaBarra(V), todas: QUIZ_CW, quiz: QUIZ_CW, compromiso: true, menu: [], talla: false };
   if (V.cliente === 'labarra') return { mods: modulosLaBarra(V), todas: QUIZ_LB, quiz: quizDe(semilla), compromiso: true, menu: MENU_LB, talla: false };
   return { mods: modulosATE(V), todas: QUIZ_ATE, quiz: QUIZ_ATE, compromiso: false, menu: [], talla: true };
 }

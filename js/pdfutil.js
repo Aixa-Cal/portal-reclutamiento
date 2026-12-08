@@ -183,7 +183,7 @@ async function pdfCompromiso(V, cli, firma, meta) {
   z.encabezado('Compromiso de integridad', E.nombre + (V.tienda ? ' · ' + V.tienda : '') + ' · Fecha: ' + fechaCorta(meta.fecha));
   z.campos([['Nombre', V.nombre], ['Cédula', V.cedula], ['Posición', (V.vacante || {}).posicion], ['Tienda', V.tienda]], 2);
   z.seccion('Me comprometo a:');
-  COMPROMISO_LB.forEach(function (x, i) { z.texto((i + 1) + '. ' + x, { size: 10 }); });
+  compromisoDe(V).forEach(function (x, i) { z.texto((i + 1) + '. ' + x, { size: 10 }); });
   z.y -= 6; z.texto('Entiendo que la integridad es un valor de ' + E.nombre + ' y que, si no cumplo con este compromiso, no puede haber una relación laboral.', { size: 9.5 });
   await z.firma(firma, V.nombre, V.cedula, fechaLarga(meta.fecha), 'Aceptación: marcó "Me comprometo con la integridad". Dispositivo: ' + meta.dispositivo + '. Código ' + meta.codigo + '.');
   return await z.doc.save();
